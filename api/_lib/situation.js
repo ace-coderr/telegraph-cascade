@@ -8,6 +8,8 @@
 //   what the miners suggest   general knowledge, no source, marked with who said it and whether both did
 //   what is on record         an organisation they named that appears in a saved incident map, with that map's own standing
 //   what happened near you    grid events AEMO reported in a state the person gave
+//   what the tables say       the ABS input-output chains for the industries the words name (#7052), national
+//                             averages with their sources, never facts about the person's own business
 import { createHash } from "node:crypto";
 import { ask } from "./telegraph.js";
 import { MINERS, readPort, readHeadlines } from "./capabilities.js";
@@ -21,6 +23,7 @@ import { nodeOf, shared, suppliersOf } from "./chain.js";
 import { latest, candidates } from "./store.js";
 import { withRereads } from "./quotes.js";
 import { applyStanding } from "../../public/core.js";
+import { tablesFor } from "./tables.js";
 
 /** The kinds of thing people rely on. Used to line up two answers that use different words. */
 export const KINDS = {
@@ -433,6 +436,16 @@ export function nextQuestions(answers, states, asked = [], text = "") {
   return [...(states.length || done.has(plain(where.q)) ? [] : [where]), ...fresh].slice(0, 2);
 }
 
+/** #7052's own follow-up questions (grow or sell, which kind of work) change which industry the tables use, so one is
+ *  asked second, after the state when that is missing. The state question stays Cascade's own. */
+export function withTableQuestions(asks, tables, states, asked = []) {
+  const done = new Set(asked.map((a) => plain(a.q)));
+  const ours = (tables?.questions || []).filter((x) => !done.has(plain(x.q))).map((x) => ({ q: x.q, options: x.options, by: "Truvian Supply Chains (#7052)" }));
+  if (!ours.length) return asks;
+  const merged = !states.length && asks.length ? [asks[0], ours[0], ...asks.slice(1)] : [ours[0], ...asks];
+  return merged.slice(0, 2);
+}
+
 /** The saved maps a situation is lined up against: every recorded incident plus any monitor candidate already
  *  investigated, each read under the present rules with its re-read quote checks. A map that cannot be read leaves a
  *  gap in coverage, not a failed answer. */
@@ -740,12 +753,13 @@ export async function situation({ text, answers = [], domain = "", env = process
   const question = `What does this person rely on, and who relies on them: ${about}`;
   const keep = (data) => !!readAnswer(data) || saysUnclear(data);
   const maps = situationMaps();
-  const [one, two, power, coverage, domRes] = await Promise.all([
+  const [one, two, power, coverage, domRes, tab] = await Promise.all([
     ask(MINERS.general, { model: "gemini-router", max_tokens: REPLY_TOKENS, messages: [{ role: "user", content: prompt }] }, { question, env, timeout: 30_000, keep }),
     ask(MINERS.secondOpinion, { question: prompt }, { question, env, timeout: 30_000, keep }),
     states.length ? gridExposure({ states, gridDate: "", env }) : { grid: null, routes: [], call: null },
     maps,
     clean ? maps.then(({ maps: cascades }) => domainExposure({ domain: clean, cascades, env })) : { dns: null, routes: [], calls: [] },
+    tablesFor({ text: about, answers: added, env }),
   ]);
   const heard = [one, two].map((r) => {
     const read = r.ok ? readAnswer(r.data) : null;
@@ -781,15 +795,18 @@ export async function situation({ text, answers = [], domain = "", env = process
     shared: shared([...new Map(needs.flatMap((n) => n.names).map((n) => [n.org, n])).values()]),
     agreed: [...needs, ...serves].filter((x) => x.agreed).length,
     heard: heard.map((h) => ({ miner: h.miner, id: h.id, usable: !!h.read, ...(h.hints.length ? { partialNeeds: h.hints } : {}), why: h.read ? null : h.hints.length ? (h.cut ? "Its answer was cut off, so only part of its list could be read" : "Only the list of possible needs could be read") : h.cut ? "Its answer was cut off before the end" : h.unclear ? "It could not tell what the words describe" : h.ok ? "Its answer could not be read" : "It did not answer" })),
-    ask: nextQuestions(heard, states, added, text),
+    ask: withTableQuestions(nextQuestions(heard, states, added, text), tab.tables, states, added),
+    // What the ABS tables say for the industries the words name: every order of suppliers, who buys, imports.
+    tables: tab.tables,
+    tablesWhy: tab.why,
     grid: power.grid,
     gridRoutes: power.routes,
     dns: domRes.dns,
     dnsRoutes: domRes.routes,
     news: intelRes.news,
     delays,
-    calls: [one.provenance, two.provenance, power.call, ...(domRes.calls || []), portRes.call, intelRes.call].filter(Boolean),
+    calls: [one.provenance, two.provenance, power.call, ...(domRes.calls || []), portRes.call, intelRes.call, tab.call].filter(Boolean),
     coverage: { maps: coverage.maps.length, missed: coverage.missed, incomplete: !!coverage.incomplete },
-    note: `The two AI services answer from general knowledge and give no source. Treat what they suggest as a list to check, not as fact.${coverage.missed ? ` ${coverage.missed} saved map${coverage.missed === 1 ? "" : "s"} could not be read, so coverage of past incidents is incomplete.` : ""}${coverage.incomplete ? " The list of found incidents could not be checked, so coverage is incomplete." : ""}`,
+    note: `The two AI services answer from general knowledge and give no source. Treat what they suggest as a list to check, not as fact.${tab.tables ? " The input-output figures are national industry averages from the ABS 2023-24 tables, with their sources, not facts about your own business." : ""}${coverage.missed ? ` ${coverage.missed} saved map${coverage.missed === 1 ? "" : "s"} could not be read, so coverage of past incidents is incomplete.` : ""}${coverage.incomplete ? " The list of found incidents could not be checked, so coverage is incomplete." : ""}`,
   };
 }

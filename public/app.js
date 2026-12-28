@@ -1846,7 +1846,8 @@ function aboutForm() {
       el("p", "muted", "Two miners from different builders are asked the same question through Telegraph. Their answers come from general knowledge, with no source."),
       el("p", "muted", "If you add a website, public DNS and web services are also checked (#6763, #6769). The website is not sent to those two miners."),
       el("p", "muted", "If you name a carrier, host or supplier that is not in Cascade's saved maps, recent outage and cyber incident news is checked (#6762)."),
-      el("p", "muted", `Each run may cost this site up to 0.06 in test money, not real money (0.08 with a website). Answering a follow-up question does not use up one of your ${VISITOR_SITUATIONS}. The same question asked again within 3 hours gets the saved answer, and an example keeps its answer for 24 hours.`),
+      el("p", "muted", "The industries your words name are also looked up in the ABS input-output tables (#7052). Those figures are national averages, not facts about your business."),
+      el("p", "muted", `Each run may cost this site up to 0.07 in test money, not real money (0.09 with a website). Answering a follow-up question does not use up one of your ${VISITOR_SITUATIONS}. The same question asked again within 3 hours gets the saved answer, and an example keeps its answer for 24 hours.`),
     ),
   ];
 }
@@ -2015,6 +2016,7 @@ function aboutBrief() {
     fold(gridSection(r.grid)),
     linked.length ? fold(section("Linked to an incident, not known to be hit", ...linked)) : null,
     fold(ripplePanel(r, rippleCtx()), "reach"),
+    fold(tablesSection(r.tables)),
     fold(nextSection(r)),
     fold(section(
       "How this was asked",
@@ -2532,6 +2534,34 @@ function gridRoute(x) {
     ),
   );
 }
+// What the ABS input-output tables say for the industries the person's words name (Truvian #7052). National
+// averages with their sources, shown apart from the AI services' suggestions and never as facts about the person.
+function tablesSection(t) {
+  if (!t || !t.work?.length) return null;
+  const c = (x) => (x == null ? "?" : `${x < 1 ? x.toFixed(2) : x.toFixed(1)} cents`);
+  const work = t.work.map((w) =>
+    div(
+      "strand",
+      el("strong", "", `${w.industry?.name || "Unknown industry"} (from "${w.said}")`),
+      w.note ? el("p", "muted", w.note) : null,
+      el("p", "", `Each dollar of its sales needs ${c(w.needsPerDollarCents)} of other Australian industries' output, through ${w.orders.length} order${w.orders.length === 1 ? "" : "s"} of suppliers${w.importsPerDollarCents != null ? `, plus ${c(w.importsPerDollarCents)} imported directly` : ""}.`),
+      w.orders.length ? el("small", "muted", w.orders.map((o) => `order ${o.order}: ${c(o.cents)}`).join(" · ")) : null,
+      w.relyOn.length ? el("p", "", "Relies most on: " + w.relyOn.slice(0, 4).map((x) => `${x.industry?.name} ${c(x.cents)}${x.hidden ? " (mostly through other businesses)" : ""}`).join("; ") + ".") : null,
+      ...w.mightNotKnow.slice(0, 2).map((x) => el("small", "muted", x)),
+      w.reliedOnBy.length ? el("p", "", "Relied on by: " + w.reliedOnBy.slice(0, 3).map((x) => x.industry?.name).filter(Boolean).join("; ") + (w.finalBuyers[0] ? `; and ${w.finalBuyers[0].label.toLowerCase()} (${w.finalBuyers[0].pct}% of output)` : "") + ".") : null,
+    ),
+  );
+  const uses = t.uses.map((u) => div("strand", el("strong", "", `${u.industry?.name || "A service"} (from "${u.said}")`), u.ifProviderStops ? el("p", "", u.ifProviderStops) : null));
+  return section(
+    "What the official tables say",
+    el("p", "muted", `${t.standing} Read from your words by Truvian Supply Chains (#7052) on Telegraph, with no AI model.`),
+    ...work,
+    ...uses,
+    t.notUnderstood.length ? el("small", "muted", `Not matched to an industry: ${t.notUnderstood.join(", ")}.`) : null,
+    t.sources.length ? details("Sources", ...t.sources.map((x) => div("row", x.url ? link(x.url, x.name) : el("small", "", x.name)))) : null,
+  );
+}
+
 function gridSection(grid) {
   if (!grid) return null;
   const quiet = grid.regions.filter((x) => !x.events.length);
