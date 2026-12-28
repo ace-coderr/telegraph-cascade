@@ -201,6 +201,33 @@
      "publisher": "Maropost"
     }
    ]
+  },
+  "au-woolworths-dc": {
+   "question": "Which suppliers does Woolworths' own supply chain name in its published documents?",
+   "links": [
+    {
+     "name": "Inghams Group Limited",
+     "role": "supplier",
+     "relation": "Inghams supplies Woolworths under a multi-year supply agreement",
+     "note": "From Inghams' own annual report. No source says the 8 December incident reached Inghams or the supply agreement.",
+     "quote": "The renewal of our multi-year supply agreement with Woolworths",
+     "url": "https://inghams.com.au/wp-content/uploads/2026/09/2025-Inghams-Annual-Report-For-website-v2.pdf",
+     "page": 13,
+     "publishedAt": "2025-08-22",
+     "publisher": "Inghams"
+    },
+    {
+     "name": "Inghams Group Limited",
+     "role": "supplier",
+     "relation": "Inghams names Woolworths a significant and valued customer",
+     "note": "Inghams' ASX statement on Woolworths' cyber incidents names the customer relationship; no source says the incident reached Inghams.",
+     "quote": "Woolworths is a significant and valued customer of Inghams, and the Company acknowledges Woolworths' ongoing efforts to respond to these cyber incidents.",
+     "url": "https://announcements.asx.com.au/asxpdf/20261215/pdf/077vcyp89z1rc9.pdf",
+     "page": 1,
+     "publishedAt": "2026-12-15",
+     "publisher": "Inghams"
+    }
+   ]
   }
  }
 }
