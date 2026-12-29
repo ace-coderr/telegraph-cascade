@@ -11,7 +11,7 @@ import { createTide } from "./tide.js";
 import { STEPS, stepOf, inWords, head, nameOf, affectedHead, incidentOn, incidentsApart, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices } from "./steps.js";
 import { whatNext, providerComparison } from "./insight.js";
 import { find, examples } from "./find.js";
-import { nextSteps, tell, follow, watchWords, capitalNote } from "./next.js";
+import { inShort, nearShort, nextSteps, tell, follow, watchWords, capitalNote } from "./next.js";
 import { ripplePanel, newRipple } from "./ripple-panel.js";
 import { rippleMap, aiName } from "./ripples.js";
 import { reportPanel } from "./report-panel.js";
@@ -40,7 +40,7 @@ const state = {
   maxDepth: null,
   playing: null,
   detonate: { target: null, hours: 168, scenario: "baseline", result: null, day: null, targets: null, contract: "", backup: "" },
-  footprint: { input: normaliseProfile(getStorage("cascade-footprint-v3", {})), result: null, route: null, about: { text: "", domain: "", answers: {}, result: null, error: null, busy: false, run: 0, ripple: null } },
+  footprint: { input: normaliseProfile(getStorage("cascade-footprint-v3", {})), result: null, route: null, about: { text: "", domain: "", answers: {}, result: null, error: null, busy: false, run: 0, ripple: null, opened: new Set() } },
   live: { running: false, events: [], source: null },
   step: "live",
   mapOptions: false,
@@ -1629,6 +1629,7 @@ async function runAbout() {
   const run = ++a.run;
   a.busy = true;
   a.error = null;
+  a.opened.clear();
   a.final = false;
   a.cases = null;
   a.ripple = null;
@@ -1740,11 +1741,13 @@ function aboutBrief() {
   const metaLine = [...r.answers.map((x) => x.a), ...(r.domain ? [r.domain] : [])];
   return div(
     "brief about",
-    div("brief-head", el("h2", "", "What you rely on, and who relies on you"), el("p", "about-words", r.about), r.place?.closest ? el("p", "muted", capitalNote(r.place.closest, r.states[0], ownWords(r))) : null, metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
+    div("brief-head", el("h2", "", "Your situation in short"), el("p", "about-words", r.about), r.place?.closest ? el("p", "muted", capitalNote(r.place.closest, r.states[0], ownWords(r))) : null, metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
     // With one answer there is nothing to compare it with, and the reader is told before the list, not after it.
     heard.length === 1 ? el("p", "notice", "Only one of the two AI services gave an answer that could be read, so nothing here has a second opinion.") : null,
     a.cases ? caseSection(r) : null,
-    section(
+    shortAnswer(r),
+    el("p", "muted short-more", "The full answer is below. Tap a heading to open it."),
+    fold(section(
       "What you rely on",
       el("p", "muted", "If one of these stopped, it could stop you too. Suggested by AI from general knowledge, with no source."),
       ...(r.needs.length ? r.needs.map((x) => strand(x)) : [el("p", "muted", "Neither answer listed anything you rely on.")]),
@@ -1755,7 +1758,7 @@ function aboutBrief() {
             ...unsure.map((x) => el("p", "", el("strong", "", `${x.label}: `), listOf(x.names))),
           )
         : null,
-    ),
+    )),
     ...r.heard
       .filter((h) => h.partialNeeds?.length)
       .map((h) =>
@@ -1765,21 +1768,21 @@ function aboutBrief() {
           ...h.partialNeeds.map((n) => div("strand", el("strong", "", n.label), el("p", "", n.what))),
         ),
       ),
-    furtherSection(r, saidBy),
-    section("Who relies on you", ...(r.serves.length ? r.serves.map((x) => strand(x, true)) : [el("p", "muted", "Neither answer said who relies on you.")])),
-    r.ask.length ? askMore(r) : null,
-    section(
+    fold(furtherSection(r, saidBy)),
+    fold(section("Who relies on you", ...(r.serves.length ? r.serves.map((x) => strand(x, true)) : [el("p", "muted", "Neither answer said who relies on you.")]))),
+    r.ask.length ? fold(askMore(r)) : null,
+    fold(section(
       "What has happened",
       ...(reached.length ? reached : [el("p", "muted", "Cascade has no incident on record that reached an organisation the AI services named. It tracks a limited number of incidents, so this is not an all-clear.")]),
       ...(r.gridRoutes || []).map(gridRoute),
-    ),
-    dnsSection(r.dns, r.dnsRoutes, onDnsMap),
-    newsSection(r.news),
-    gridSection(r.grid),
-    linked.length ? section("Linked to an incident, not known to be hit", ...linked) : null,
-    ripplePanel(r, rippleCtx()),
-    nextSection(r),
-    section(
+    )),
+    fold(dnsSection(r.dns, r.dnsRoutes, onDnsMap)),
+    fold(newsSection(r.news)),
+    fold(gridSection(r.grid)),
+    linked.length ? fold(section("Linked to an incident, not known to be hit", ...linked)) : null,
+    fold(ripplePanel(r, rippleCtx()), "reach"),
+    fold(nextSection(r)),
+    fold(section(
       "How this was asked",
       r.reusedAt ? el("p", "muted", `This is the answer saved at ${r.reusedAt.slice(11, 16)} UTC for the same question. Nobody was asked or paid again.`) : null,
       el("p", "", heard.length > 1 ? `Two AI services were asked the same question separately. They agreed on ${r.agreed} of ${r.needs.length + r.serves.length} kinds of thing.` : "Only one AI service gave an answer that could be read, so nothing here has a second opinion."),
@@ -1791,26 +1794,95 @@ function aboutBrief() {
         el("p", "muted", "Each is asked the same question and answers from general knowledge, with no source."),
       ),
       r.calls.length ? details(`Calls · ${r.calls.length}`, ...r.calls.map(callCard)) : null,
-    ),
+    )),
   );
 }
 // ---------- what to watch and do next, for your own situation ----------
 /** Everything the person wrote: their words and their answers to the follow-up questions. */
 const ownWords = (r) => [r.about, ...(r.answers || []).map((x) => x.a)].join(". ");
 const nearbyNow = new Map();
-function watchCard(r) {
+// The short answer at the top and the section below share one reading, so it is asked for once.
+function readNear(r) {
   const state = r.states[0];
-  if (!state) return el("p", "muted", "Say which state or territory you are in, above, to see the storm risk near you.");
   // Only the state and the town go into the address. What the person wrote stays out of it.
   const town = r.town || "";
   const key = `${state} ${town}`;
-  const body = div("watch", el("p", "muted", "Reading the storm risk near you…"));
   if (!nearbyNow.has(key))
     nearbyNow.set(key, request(`/api/situation?near=${state}&place=${encodeURIComponent(town)}`, null, 30000).then((d) => d.now).catch(() => {
       nearbyNow.delete(key);
       return null;
     }));
-  nearbyNow.get(key).then((now) => {
+  return nearbyNow.get(key);
+}
+// The first thing a visitor reads: three short answers, all from what the page already holds.
+function shortAnswer(r) {
+  const x = inShort(r);
+  const state = r.states[0];
+  const near = div("short-near");
+  const doFirst = div("short-do");
+  const step = () => el("p", "", x?.do || "Add a few more words about what you do, and ask again.");
+  doFirst.append(step());
+  const show = (now) => {
+    const n = nearShort(state, now, r.grid);
+    near.replaceChildren(
+      ...[
+        ...n.lines.map((t, i) => el("p", n.act && !i ? "notice" : "", t)),
+        n.read ? el("small", "muted", n.read) : null,
+        !state && r.ask.length ? btn("btn outline", "Choose your state", askState, icon("pin", 15), "Choose your state") : null,
+      ].filter(Boolean),
+    );
+    doFirst.replaceChildren(
+      ...(n.act
+        ? [el("p", "", "Check the Bureau's warnings before you travel or open."), link("https://www.bom.gov.au/australia/", icon("external", 13), "Bureau of Meteorology")]
+        : [step()]),
+    );
+  };
+  if (state) {
+    near.append(el("p", "muted", "Checking near you…"));
+    readNear(r).then(show);
+  } else show(null);
+  // The question is asked further down, and answering it does not use up a run.
+  function askState() {
+    const d = [...right.querySelectorAll(".fold")].find((x) => x.querySelector(".chip.toggle"));
+    if (!d) return;
+    d.open = true;
+    d.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+    d.querySelector(".chip.toggle").focus({ preventScroll: true });
+  }
+  const part = (title, ...kids) => div("short-part", el("h3", "", title), ...kids);
+  return div(
+    "short",
+    part(
+      "What could stop you first",
+      ...(x
+        ? [
+            el("p", "short-main", x.label),
+            x.loss ? el("p", "", span("muted", "If it stopped: "), `${x.loss}.`) : null,
+            el("small", "muted", `Suggested by AI, not checked.${x.why ? ` ${x.why}` : ""}`),
+          ]
+        : [el("p", "", "Neither answer listed anything you rely on, so we can't say.")]),
+    ),
+    part("What's happening near you now", near),
+    part("One thing to do first", doFirst),
+  );
+}
+// Everything under the short answer starts folded. What was opened stays open when the page is drawn again.
+function fold(sec, name) {
+  if (!sec) return null;
+  const title = sec.querySelector(".sec-title");
+  const opened = state.footprint.about.opened;
+  // A part whose heading changes as it is used goes by one name throughout.
+  const key = name || title.textContent;
+  const d = el("details", "fold", el("summary", "", title), ...sec.childNodes);
+  d.open = opened.has(key);
+  d.ontoggle = () => opened[d.open ? "add" : "delete"](key);
+  sec.replaceChildren(d);
+  return sec;
+}
+function watchCard(r) {
+  if (!r.states[0]) return el("p", "muted", "Say which state or territory you are in, above, to see the storm risk near you.");
+  const body = div("watch", el("p", "muted", "Reading the storm risk near you…"));
+  readNear(r).then((now) => {
     const w = watchWords(now, ownWords(r));
     body.replaceChildren(...[
       w.storm ? el("p", w.storm.act ? "notice" : "", w.storm.text, w.storm.act ? " Check the Bureau's warnings before you travel or open." : null) : null,
