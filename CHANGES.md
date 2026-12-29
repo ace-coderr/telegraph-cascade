@@ -118,6 +118,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `public/core.js`, `api/_lib/budget.js`, `public/app.js`, `tools/budget.test.mjs` | "How this works" on My situation still said "one of your 3" when the limit is 6. The server and the page now read the number from one place. |
 | `public/next.js`, `public/app.js`, `tools/next.test.mjs` | A state capital was called the "closest place we can check", which is wrong for Margaret River (Bunbury is nearer). The card and the storm line now say the person's town can't be placed, or that they gave only a state, and that the capital was checked. |
 | `public/stage.js`, `public/layout.js`, `tools/e2e_verify.mjs`, `tools/land.test.mjs` | On a phone, names on the map could be drawn over each other: once the map is still, the less important of two is hidden. "Woolworths Group" had also lost its name to the buttons of a closed menu, which were counted as on the map. |
+| `public/next.js`, `public/app.js`, `public/styles.css`, `tools/next.test.mjs`, `tools/e2e_verify.mjs` | My situation opens with a short answer (idea by Chrysolite): what could stop you first, what's happening near you now, and one thing to do first. It uses only what the answer already holds and asks nobody anything new; what was not checked says so. The full answer is folded under it, one heading each |
 
 ## New files
 

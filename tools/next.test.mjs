@@ -2,7 +2,7 @@
 // What to watch and do next, for a person's own situation. Offline: both miners are stand-ins and nothing is paid.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextSteps, tell, follow, watchWords, capitalNote } from "../public/next.js";
+import { nextSteps, tell, follow, watchWords, capitalNote, inShort, nearShort, howSoon } from "../public/next.js";
 import { nearby, forget } from "../api/_lib/conditions.js";
 import { combine, readAnswer } from "../api/_lib/situation.js";
 import { loadCascades } from "../api/_lib/detonate.js";
@@ -110,4 +110,39 @@ test("a capital that was checked is never called the closest place, and a town i
   for (const words of ["I sell strawberries at a roadside stand in Western Australia", "I am a nurse. WA", "I work in hospitals in WA", "My harvest is in December in regional WA", "i teach in schools in wa"])
     assert.equal(capitalNote("Perth", "WA", words), state, words);
   assert.equal(capitalNote("Darwin", "NT", "I drive trucks in the NT"), "You gave a territory, so Darwin, its capital, was checked.");
+});
+test("the short answer is what the AI services say bites soonest, and otherwise the top step below", () => {
+  const lost = (kind, if_lost, who = []) => ({ ...need(kind, "x", who), if_lost });
+  const care = inShort(result("aged care home", [], said([lost("supplies", "residents miss doses the next day"), lost("people", "residents miss care within hours"), lost("power", "oxygen and lifts fail immediately")])));
+  assert.deepEqual([care.kind, care.loss], ["power", "oxygen and lifts fail immediately"]);
+  assert.match(care.do, /List what stops without electricity/);
+  assert.match(care.why, /It says you would feel this one soonest/);
+  // No time given: the first step of the list below, with its reason.
+  const [first] = nextSteps(stall);
+  const s = inShort(stall);
+  assert.deepEqual([s.kind, s.do, s.why], [first.kind, first.do, first.why]);
+  assert.equal(inShort(result("x", [], said([], [need("customers", "Locals")]))), null);
+});
+test("how soon is read from plain words, the earliest time first", () => {
+  for (const [words, hours] of [["coffee stops at once and milk spoils within hours", 0], ["within 30 minutes", 0.5], ["delays within an hour", 1], ["care is missed within hours", 3], ["sales drop the same day", 12], ["no coffee by the next morning", 24], ["trucks stop within 2 days", 48], ["orders cancelled within days", 72], ["cancelled within a week", 168], ["shelves run low in 6 to 8 weeks", 1008], ["must stop trading", Infinity], ["", Infinity], ["opens every day", Infinity]])
+    assert.equal(howSoon(words), hours, words);
+});
+test("near you: a high risk asks for action, and anything not checked is said to be unknown", async () => {
+  storm = "HIGH";
+  const high = nearShort("SA", await nearby("SA", "I run a cafe in Mount Gambier", {}));
+  assert.equal(high.act, true);
+  assert.match(high.lines[0], /^Storm risk in Mount Gambier is high, with gusts up to \d+(\.\d+)? km\/h\.$/);
+  forget();
+  storm = "LOW";
+  const low = nearShort("SA", await nearby("SA", "a stand", {}));
+  assert.equal(low.act, false);
+  assert.match(low.read, /^Checked at .*local time\.$/);
+  assert.match(low.lines[0], /^Storm risk in Adelaide, the state capital, is low\.$/);
+  assert.deepEqual(nearShort("SA", null).lines, ["Storm risk near you could not be checked, so it is unknown, not low."]);
+  assert.match(nearShort(undefined, null).lines[0], /You have not said where you are/);
+  const grid = (supplyLost, events = []) => ({ window: null, regions: [{ name: "Tasmania", supplyLost, events }], notCovered: [] });
+  assert.equal(nearShort("TAS", null, grid(false)).lines[1], "No loss of power supply was reported in Tasmania in the last 24 hours.");
+  assert.equal(nearShort("TAS", null, grid(true, [{ supplyLost: true }])).lines[1], "A loss of power supply was reported in Tasmania in the last 24 hours.");
+  // An unreadable notice is neither good nor bad news.
+  assert.equal(nearShort("TAS", null, grid(null)).lines.length, 1);
 });

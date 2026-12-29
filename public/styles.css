@@ -1585,6 +1585,70 @@ pre {
   padding: 10px 0;
   border-top: 1px solid var(--line);
 }
+/* The short answer at the top of My situation, and the folded headings under it. */
+.short {
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
+.short-part {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+}
+.short-part + .short-part {
+  border-top: 1px solid var(--line);
+}
+.short h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.short-main {
+  font-size: 18px;
+  font-weight: 650;
+}
+.short-near,
+.short-do {
+  display: grid;
+  gap: 6px;
+}
+.short .notice {
+  color: var(--ink);
+}
+.brief.about .fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  list-style: none;
+}
+.brief.about .fold > summary::-webkit-details-marker {
+  display: none;
+}
+.brief.about .fold > summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.brief.about .fold[open] > summary::after {
+  transform: rotate(-135deg);
+}
+.brief.about .fold > :not(summary) + * {
+  margin-top: 10px;
+}
+.brief.about .fold > summary .sec-title {
+  margin: 0;
+}
 .case-out {
   display: grid;
   gap: 8px;

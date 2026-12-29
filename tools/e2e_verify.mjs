@@ -100,6 +100,8 @@ function situationReply({ text, answers, domain }, one = false) {
     : {};
   return { ok: true, about: text, domain: domain || null, answers, states, town: townIn(states[0], [text, ...answers.map((a) => a.a)].join(" ")), ...lines, shared: shared(lines.needs.flatMap((n) => n.names)), agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: !!h.read, why: h.read ? null : "Its answer was cut off before the end" })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], dns, dnsRoutes, delays, calls: [], note: "" };
 }
+// Everything under the short answer starts folded. This opens it all, as a visitor could by tapping each heading.
+const unfold = (page) => page.evaluate(() => document.querySelectorAll(".brief.about .fold").forEach((d) => (d.open = true)));
 const routes = ["/live", "/affected", "/money", "/providers", "/detonate", "/replay", "/footprint", "/calibration", "/developers"];
 const viewports = [
   [360, 640, true],
@@ -529,6 +531,15 @@ try {
           return top >= 0 && top < innerHeight * 0.8;
         }, null, { timeout: 5000 });
         assert.equal(sent[0].domain, "dresses.example.com.au");
+        // The short answer comes first, in three parts, and the rest is folded under it.
+        assert.deepEqual(await page.locator(".short h3").allInnerTexts(), ["What could stop you first", "What's happening near you now", "One thing to do first"]);
+        assert.match(await page.locator(".short").innerText(), /not checked[\s\S]*You have not said where you are/);
+        assert.equal(await page.locator(".brief.about .fold[open]").count(), 0, "the rest starts folded");
+        await page.locator(".short").getByRole("button", { name: "Choose your state" }).click();
+        assert.ok(await page.getByRole("button", { name: "VIC", exact: true }).last().isVisible(), "the button opens the question");
+        await page.locator(".fold > summary", { hasText: "What you rely on" }).click();
+        assert.ok(await page.getByRole("button", { name: "What if this failed? Electricity" }).isVisible(), "a heading opens its part");
+        await unfold(page);
         assert.match(await page.locator(".panel.right").innerText(), /I repair wedding dresses from home/);
         assert.match(await page.locator(".panel.right").innerText(), /Public DNS and web check/);
         assert.match(await page.locator(".panel.right").innerText(), /dresses\.example\.com\.au/);
@@ -540,10 +551,11 @@ try {
         await page.getByRole("button", { name: "VIC", exact: true }).last().click();
         await page.getByRole("button", { name: "Update with my answers" }).click();
         await page.waitForFunction(() => !document.querySelector(".brief.about .chip.toggle"), null, { timeout: 20000 });
+        await unfold(page);
         assert.deepEqual(sent[1].answers, [{ q: "Which state or territory are you in?", a: "VIC" }]);
         // The storm risk is asked for by state and town alone: nothing the person wrote is put in an address.
         await page.waitForFunction(() => document.querySelector(".watch") && !/Reading the storm risk/.test(document.querySelector(".watch").textContent), null, { timeout: 45000 });
-        assert.ok(addresses.some((u) => /\/api\/situation\?near=VIC&place=$/.test(u)), "asked by state");
+        assert.equal(addresses.filter((u) => /\/api\/situation\?near=VIC&place=$/.test(u)).length, 1, "asked by state, and once for both places that show it");
         assert.deepEqual(addresses.filter((u) => /wedding|dresses\b/i.test(u.split("?")[1] || "")), [], "their words are in no address");
         // One thing fails: three cases, assumptions that change the answer, and a map that follows.
         await page.getByRole("button", { name: "What if this failed? Electricity" }).click();
@@ -580,7 +592,7 @@ try {
         assert.match(await page.locator('.stage .node[data-id="you"]:not(.leaving)').getAttribute("aria-label"), /Possible exposure/);
         // A named route shows the recorded path and the dated origin evidence, apart from the what-if. The card
         // may be inside the collapsed "named on other incidents" disclosure.
-        const otherInc = page.locator('.brief.about details', { hasText: "named on other incidents" });
+        const otherInc = page.locator('.brief.about details:not(.fold)', { hasText: "named on other incidents" });
         if (await otherInc.count() && (await otherInc.first().getAttribute("open")) === null) {
           await otherInc.locator("summary").first().click();
         }
@@ -729,6 +741,7 @@ try {
     await page.waitForSelector(".brief.about", { timeout: 20000 });
     assert.equal(new URL(page.url()).pathname, "/footprint");
     // The result says "AI services". Names and numbers are under "How this works" and "Calls", which start closed.
+    await unfold(page);
     const said = await page.locator(".brief.about").innerText();
     assert.match(said, /AI services/);
     assert.doesNotMatch(said, /miner|#\d{4}/i);
@@ -831,6 +844,7 @@ try {
     await page.waitForSelector(".brief.about");
     assert.ok(await status.isHidden());
     // What is relied on, then who relies on the person, then what has happened, then the incident routes.
+    await unfold(page);
     const titles = await page.locator(".brief.about .sec-title").allInnerTexts();
     const at = (t) => titles.findIndex((x) => x.toLowerCase() === t.toLowerCase());
     assert.ok(at("What you rely on") === 0, titles.join(" | "));

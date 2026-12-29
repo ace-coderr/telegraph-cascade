@@ -115,3 +115,56 @@ export function watchWords(now, words = "") {
     note: storm ? null : now.limited ? "Storm risk was not checked, because today's paid calls are used up. It is unknown, not low." : "No usable answer on storm risk, so it is unknown, not low.",
   };
 }
+
+// ---------- the short answer at the top (Chrysolite's idea) ----------
+const SPAN = { minute: 1 / 60, hour: 1, day: 24, week: 168, month: 720 };
+const FEW = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
+/** How soon the words say it bites, in hours: the earliest time they give. Infinity when they give none. */
+export function howSoon(words) {
+  const t = String(words || "").toLowerCase();
+  const at = [];
+  if (/\b(at once|immediate(ly)?|instant(ly)?|straight ?away|right away)\b/.test(t)) at.push(0);
+  if (/\b(same|that|the) day\b|\btoday\b/.test(t)) at.push(12);
+  if (/\b(next (day|morning)|overnight|tomorrow)\b/.test(t)) at.push(24);
+  if (/\bnext week\b/.test(t)) at.push(168);
+  // "within 2 days", "a week", "6 to 8 weeks"; with no number, "within hours" is taken as three of them.
+  for (const [, n, , unit, many] of t.matchAll(/(?:\b(\d+|an?|one|two|three|four|five|six|seven)(?:\s*(?:to|or|-)\s*(\d+|\w+))?\s+)?\b(minute|hour|day|week|month)(s?)\b/g))
+    if (n || many) at.push((n ? FEW[n] || Number(n) : 3) * SPAN[unit]);
+  return Math.min(Infinity, ...at);
+}
+/** What could stop them first: the thing the AI services say bites soonest, or else the top step below. And the step for it. */
+export function inShort(result) {
+  const top = nextSteps(result)[0];
+  const said = result.needs.flatMap((need) => need.said.map((s) => ({ need, loss: s.ifLost || "", soon: howSoon(s.ifLost) })));
+  const soonest = Math.min(Infinity, ...said.map((x) => x.soon));
+  const same = said.filter((x) => x.soon === soonest);
+  const pick = soonest < Infinity ? same.find((x) => x.need.agreed) || same[0] : null;
+  const need = pick?.need || result.needs.find((n) => n.kind === top?.kind) || result.needs[0];
+  if (!need) return null;
+  const loss = pick?.loss || need.said.map((s) => s.ifLost).find(Boolean) || "";
+  const why = pick ? "It says you would feel this one soonest." : top?.why || "";
+  return { kind: need.kind, label: need.label, loss: loss.replace(/[.\s]+$/, ""), why, do: DO[need.kind] || null };
+}
+/**
+ * What is known near them, in a line or two: the storm reading and the power notices already on the page. What was not
+ * checked says so. `state` is the one they named, or undefined; `now` is the answer of /api/situation?near=.
+ */
+export function nearShort(state, now, grid) {
+  if (!state) return { act: false, lines: ["You have not said where you are, so nothing near you was checked."] };
+  const lines = [];
+  let read = "";
+  const act = ["HIGH", "SEVERE"].includes(now?.storm?.level);
+  if (now?.storm) {
+    const { level, gustKmh, readAt } = now.storm;
+    const risk = `${level.toLowerCase()}${act ? `, with gusts up to ${gustKmh} km/h` : ""}`;
+    const where = now.named ? now.city : `${now.city}, the ${["NT", "ACT"].includes(now.state) ? "territory" : "state"} capital,`;
+    lines.push(`Storm risk in ${where} is ${risk}.`);
+    read = `Checked at ${clock(readAt, now.state)}.`;
+  } else lines.push("Storm risk near you could not be checked, so it is unknown, not low.");
+  const when = grid?.window?.date ? `in the notices for ${grid.window.date}` : "in the last 24 hours";
+  for (const g of grid?.regions || []) {
+    if (g.events.some((e) => e.supplyLost === true)) lines.push(`A loss of power supply was reported in ${g.name} ${when}.`);
+    else if (g.supplyLost === false) lines.push(`No loss of power supply was reported in ${g.name} ${when}.`);
+  }
+  return { act, lines, read };
+}
