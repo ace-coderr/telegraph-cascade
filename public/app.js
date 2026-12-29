@@ -8,14 +8,14 @@ import { createStage } from "./stage.js";
 import { CASES, furtherBack, startCase, tidy, allCases, workOut, caseMap } from "./cases.js";
 import { createSheet } from "./sheet.js";
 import { createTide } from "./tide.js";
-import { STEPS, stepOf, inWords, head, nameOf, affectedHead, incidentOn, incidentsApart, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices } from "./steps.js";
+import { STEPS, stepOf, inWords, head, nameOf, affectedHead, incidentOn, incidentsApart, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices, reached } from "./steps.js";
 import { whatNext, providerComparison } from "./insight.js";
 import { find, examples } from "./find.js";
 import { inShort, nearShort, nextSteps, tell, follow, watchWords, capitalNote } from "./next.js";
 import { ripplePanel, newRipple } from "./ripple-panel.js";
 import { rippleMap, aiName } from "./ripples.js";
 import { reportPanel } from "./report-panel.js";
-import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, companyNames, quoteCounts, VISITOR_SITUATIONS } from "./core.js";
+import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, companyNames, quoteCounts, VISITOR_SITUATIONS, regulator } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
 const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {}, ledger: [] }, mcpEvidence: { mcp_investigations: [] } };
@@ -779,7 +779,7 @@ function noneAffected(s) {
 }
 function statusBar(g) {
   const counts = Object.keys(STATUS)
-    .map((k) => [k, g.nodes.filter((n) => n.status === k && n.depth !== 0 && n.standing !== "possible").length])
+    .map((k) => [k, g.nodes.filter((n) => n.status === k && n.depth !== 0 && n.standing !== "possible" && !regulator(n)).length])
     .filter(([, v]) => v);
   const total = counts.reduce((a, [, v]) => a + v, 0) || 1;
   return div(
@@ -857,12 +857,12 @@ function scenarioPanel(g) {
   const H = { best: { weeks: 1, label: "Best case" }, baseline: { weeks: 4, label: "Baseline" }, worst: { weeks: 13, label: "Worst case" } };
   const countFor = (k) => {
     const keep = scenarioKeep(g, k);
-    return g.nodes.filter((n) => (!keep || keep.has(n.id)) && n.depth > 0 && n.kind !== "market" && n.kind !== "provider").length;
+    return reached(g).filter((n) => !keep || keep.has(n.id)).length;
   };
   const counted = countFor(state.scenario);
   const same = Object.keys(H).filter((k) => k !== state.scenario && countFor(k) === counted);
   // What still differs when two scenarios count the same: the rule, how deep it reaches, and the weeks assumed.
-  const consequences = g.nodes.filter((n) => n.depth > 0 && n.kind !== "market" && n.kind !== "provider");
+  const consequences = reached(g);
   const have = (status) => consequences.filter((n) => n.status === status).length;
   const rules = {
     best: "Counts what a source confirms or states.",
@@ -894,7 +894,7 @@ function scenarioPanel(g) {
     weekly
       ? div("amount-card what-if", span("amount-big", audM(weekly.low * h.weeks)), el("p", "", `More lost sales if it lasts ${h.weeks} more week${h.weeks > 1 ? "s" : ""}, at ${audM(weekly.low)} a week.`))
       : el("p", "notice", "No source gives a weekly loss for this one, so there is no amount to show."),
-    el("p", "", `${inWords(counted)} ${counted === 1 ? "company or group counts" : "companies or groups count"} as affected: ${{ best: "only those a source confirms or names", baseline: "those a source confirms or names, plus estimates by a named source", worst: "those a source confirms or names, plus estimates and news reports nobody has verified" }[state.scenario]}.`),
+    el("p", "", counted ? `${inWords(counted)} ${counted === 1 ? "company or group counts" : "companies or groups count"} as affected: ${{ best: "only those a source confirms or names", baseline: "those a source confirms or names, plus estimates by a named source", worst: "those a source confirms or names, plus estimates and news reports nobody has verified" }[state.scenario]}.` : "No one else is confirmed affected."),
     details("What each case counts",
     same.length
       ? el("p", "muted", same.length === 2 ? `All three cases count the same here (${counted}).` : `${H[state.scenario].label} and ${H[same[0]].label} count the same here (${counted}).`)
