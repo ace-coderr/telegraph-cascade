@@ -16,7 +16,7 @@ import { townPlace } from "./grid.js";
 import { core, listed } from "./entities.js";
 import { LINKED_NAMES } from "./company-links.js";
 import { INCIDENTS } from "./records.js";
-import { townIn } from "./conditions.js";
+import { nearness, townIn } from "./conditions.js";
 import { nodeOf, shared, suppliersOf } from "./chain.js";
 import { latest, candidates } from "./store.js";
 import { withRereads } from "./quotes.js";
@@ -52,12 +52,14 @@ const INDUSTRY = {
 };
 
 const STATES = { NSW: "new south wales|nsw|sydney|newcastle|wollongong|dubbo", VIC: "victoria|vic|melbourne|geelong|ballarat|bendigo", QLD: "queensland|qld|brisbane|cairns|townsville|gold coast|toowoomba", WA: "western australia|wa|perth|bunbury|albany|kalgoorlie", SA: "south australia|sa|adelaide|mount gambier", TAS: "tasmania|tas|hobart|launceston", ACT: "australian capital territory|act|canberra", NT: "northern territory|nt|darwin|alice springs" };
-/** States named in the text. Short forms count only in capitals, so "act" and "sa" in a sentence are not places. */
+/** States named in the text, the one where the person is first. Short forms count only in capitals, so "act" and "sa" in a sentence are not places. */
 export function statesIn(text) {
   const t = String(text || "");
   return Object.entries(STATES)
-    .filter(([code, names]) => new RegExp(`\\b${code}\\b`).test(t) || names.split("|").some((n) => n.length > 3 && new RegExp(`\\b${n}\\b`, "i").test(t)))
-    .map(([code]) => code);
+    .map(([code, names]) => ({ code, at: Math.min(nearness(t, code, "g"), ...names.split("|").filter((n) => n.length > 3).map((n) => nearness(t, n))) }))
+    .filter((x) => x.at < Infinity)
+    .sort((a, b) => a.at - b.at)
+    .map((x) => x.code);
 }
 
 const clip = (s, n) => (typeof s === "string" ? s.replace(/https?:\/\/\S+/g, "").replace(/[<>{}\u0000-\u001f]/g, " ").replace(/\s*\u2014\s*/g, ", ").replace(/\s+/g, " ").trim().slice(0, n) : "");

@@ -3,7 +3,7 @@
 // Panel content: incident brief, node inspector, money ledger, verification trail. Pure DOM builders.
 import { el, div, span, btn, icon, link, date, details, json } from "./ui.js";
 import { placeFor } from "./places.js";
-import { STATUS, KINDS, pathTo, audM, range, revenueCounts, conditional, marketGroups, leftOut } from "./core.js";
+import { STATUS, KINDS, pathTo, audM, range, revenueCounts, conditional, marketGroups, leftOut, beneficiary, namedBy, ownerOf } from "./core.js";
 
 export const badge = (status, text) => span(`badge st-${status}`, text || STATUS[status]?.label || status);
 export const chip = (text, cls = "") => span(`chip ${cls}`, text);
@@ -273,32 +273,44 @@ export function section(title, ...kids) {
 // The published amounts are shown as cards above this (steps.js); here is what else moved.
 export function moneyLedger(graph, onPick) {
   const { shown, aside } = marketGroups(graph);
+  const pct = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}%`;
   const marketRows = (list) =>
     [...list]
       .sort((a, b) => a.market.abnormalPct - b.market.abnormalPct)
-      .map((n) =>
-        btn(
-          `ledger-row ${n.market.abnormalPct < 0 ? "loss" : "gain"}`,
+      .map((n) => {
+        const { base, latest, stockPct, marketPct } = n.market, owner = ownerOf(graph, n);
+        return btn(
+          `ledger-row ${stockPct < 0 ? "loss" : "gain"}`,
           `Open ${n.name}`,
           () => onPick(n.id),
-          span("amount mono", `${n.market.abnormalPct > 0 ? "+" : ""}${n.market.abnormalPct} pts`),
-          span("", el("strong", "", n.name), el("small", "", `${n.market.stockPct > 0 ? "+" : ""}${n.market.stockPct}% vs index ${n.market.marketPct > 0 ? "+" : ""}${n.market.marketPct}% since ${date(n.market.base.date)}`)),
-          badge("observed", "market data"),
-        ),
-      );
+          span("amount mono", pct(stockPct)),
+          span("", el("strong", "", owner ? `${owner.name} shares` : n.name), el("small", "", `${date(base.date)} to ${date(latest.date)}. The market as a whole: ${pct(marketPct)}`)),
+        );
+      });
+  const may = graph.nodes.filter((n) => beneficiary(n) && !(n.money || []).some((m) => m.low != null));
+  // Names from one report are listed together, with that report linked once.
+  const reports = new Map();
+  for (const n of may) {
+    const url = namedBy(graph, n)?.url || "";
+    reports.set(url, [...(reports.get(url) || []), n]);
+  }
   return div(
     "ledger",
-    section(
-      "Who else may gain",
-      ...graph.nodes
-        .filter((n) => (n.tags || []).includes("possible beneficiary") && !(n.money || []).some((m) => m.low != null))
-        .map((n) => btn("ledger-row muted-row", `Open ${n.name}`, () => onPick(n.id), span("amount mono", "?"), span("", el("strong", "", n.name), el("small", "", "Named as a possible beneficiary, no figure")), badge("estimated"))),
-    ),
+    may.length
+      ? section(
+          "Who else may gain",
+          el("p", "muted", "Named as places where shoppers may go instead. No one has published an amount for them."),
+          ...[...reports].map(([url, names]) => {
+            const e = namedBy(graph, names[0]);
+            return div("may-gain", div("row", ...names.map((n) => btn("chip pick", `Open ${n.name}`, () => onPick(n.id), n.name))), url ? link(url, icon("external", 13), `${e.publisher || host(url)}${e.publishedAt ? `, ${date(e.publishedAt)}` : ""}`) : null);
+          }),
+        )
+      : null,
     shown.length
       ? section(
-          "Investor reaction (relative to the S&P/ASX 200)",
+          "What share prices did",
           ...marketRows(shown),
-          el("small", "muted", "Price moves show correlation with the incident period, not cause. Gains and losses are different measures and are not netted."),
+          el("small", "muted", "A price can move for many reasons, so this does not show that the hack caused it. The market as a whole is the S&P/ASX 200. These are not added to the amounts above."),
         )
       : null,
     aside.length
@@ -319,20 +331,20 @@ function revenueAtStake(graph, onPick) {
   const rows = graph.nodes.filter(revenueCounts).sort((a, b) => b.revenue.aud - a.revenue.aud);
   if (!rows.length) return null;
   return section(
-    "Revenue at stake per outage length (modelled)",
+    "The most that could be at stake",
+    el("p", "muted", "What each company would take in on an average day, week and month. It would lose this much only if every sale stopped."),
     ...rows.map((n) => {
       const v = n.revenue;
-      const at = STAKE_DAYS.map((d) => `${d}d ${audM((v.aud * d) / 365 / 1e6)}`).join(" · ");
+      const at = STAKE_DAYS.map((d) => `${audM((v.aud * d) / 365 / 1e6)} in ${d} ${d === 1 ? "day" : "days"}`).join(", ");
       return btn(
         "ledger-row muted-row",
         `Open ${n.name}`,
         () => onPick(n.id),
         span("amount mono", audM(v.aud / 1e6)),
-        span("", el("strong", "", n.name), el("small", "", `${v.period || "Annual"} revenue, year to ${date(v.yearEnd)}`), el("small", "", `At stake: ${at}`)),
-        badge("estimated", "modelled"),
+        span("", el("strong", "", n.name), el("small", "", `Revenue in the year to ${date(v.yearEnd, true)}`), el("small", "", at)),
       );
     }),
-    el("small", "muted", "Reported annual revenue (ASX key statistics, through asx-company-facts #7055) divided by 365: the gross amount at stake if every sale stopped. An upper bound, not a loss, and not added to the figures above."),
+    el("small", "muted", "Cascade's own sum, not a published loss: the yearly revenue in the ASX's key statistics (read through asx-company-facts #7055), divided by 365. It is not added to the amounts above."),
   );
 }
 
