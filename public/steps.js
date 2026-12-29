@@ -2,9 +2,9 @@
 // The guided walk through one hack: what happened, who it reached, what it cost, who says so and what could follow.
 // Every sentence is built from the saved map. Where the map has no figure, the step says so.
 import { el, div, span, btn, icon, link, date, details } from "./ui.js";
-import { KINDS, audM, range, beneficiary, gained, conditional, leftOut } from "./core.js";
+import { KINDS, audM, range, beneficiary, gained, conditional, leftOut, periodOf } from "./core.js";
 import { badge, chip, section, verificationLine } from "./panels.js";
-import { answersBy, unanswered, testWords, isPublicData, sourceName } from "./answers.js";
+import { answersBy, unanswered, testWords, isPublicData, sourceName, noReceiptsNote, providerTitle } from "./answers.js";
 
 export const STEPS = [
   { route: "live", title: "Current hacks", icon: "shield", next: "See who it reached" },
@@ -112,19 +112,23 @@ export const weeklyLoss = (g) => amounts(g, -1).find(({ n, m }) => n.depth === 0
 
 export function moneyHead(g, meta) {
   const [top] = amounts(g, -1).filter(({ m }) => !isWeekly(m)).sort(surest);
-  if (!top) return head(`No one has published a loss for ${nameOf(g)} yet`, "Cascade shows an amount only when a source states it, so it does not guess one here.");
+  if (!top) return head(`No one has published a loss for ${nameOf(g)} yet`, "Cascade shows an amount only when a source states it, so it does not guess one here. That does not mean that nothing was lost.");
   const what = /sales/i.test(top.m.measure) ? "lost sales" : /earnings|ebit|profit/i.test(top.m.measure) ? "lost earnings" : "losses";
   const title = top.m.basis === "confirmed" ? `${top.n.name} has reported ${range(top.m)} in ${what}` : `${top.n.name} may have ${range(top.m)} in ${what}`;
+  const days = periodOf(g, top.n, top.m), weekly = weeklyLoss(g);
+  const only = days ? `This covers ${days} only. Anything lost after that is not in it.${weekly?.n === top.n && weekly.m.estimatedBy ? ` ${weekly.m.publishedAt ? `On ${date(weekly.m.publishedAt)}, ` : ""}${weekly.m.estimatedBy}, put it at about ${range(weekly.m)} for each week it lasts.` : ""}` : "This is what has been published, and it may not be the total.";
   const from = top.n.depth === 0 && meta?.events?.length > 1 && meta.events.find((e) => e.loss);
-  return head(title, "These are the amounts that a company or a named analyst has published.", from ? el("p", "muted", `The lost sales are from the ${incidentOn(meta, from.at).toLowerCase()} only, which began on ${date(from.at)}.`) : null);
+  return head(title, only, el("p", "muted", "Each loss and gain below was published by a company or a named analyst. All amounts are in Australian dollars."), from ? el("p", "muted", `The lost sales are from the ${incidentOn(meta, from.at).toLowerCase()} only, which began on ${date(from.at)}.`) : null);
 }
-function amountCard({ n, m }, onPick) {
+function amountCard({ n, m }, onPick, g) {
   const e = m.evidence || {};
+  const days = g && periodOf(g, n, m);
+  const what = `${m.measure || "financial effect"}${days && !(m.measure || "").includes(days) ? `, ${days}` : ""}`;
   const who = m.estimatedBy ? `Estimated by ${m.estimatedBy.replace(/ itself$/, "")}.` : m.basis === "confirmed" ? "Reported by the company." : "";
   return div(
     `amount-card ${m.sign > 0 ? "gain" : "loss"}`,
     div("amount-top", span("amount-big", (m.sign > 0 ? "+" : "−") + range(m)), conditional(m) ? badge("conditional", "possible") : badge(m.basis === "confirmed" ? "confirmed" : "estimated", m.basis)),
-    el("p", "", btn("inline-link", n.name, () => onPick(n.id)), `: ${m.measure || "financial effect"}. ${who}`),
+    el("p", "", btn("inline-link", n.name, () => onPick(n.id)), `: ${what}. ${who}`),
     /^https:\/\//.test(e.url || "") ? link(e.url, icon("external", 13), `${e.publisher || "Source"}${e.publishedAt ? `, ${date(e.publishedAt)}` : ""}`) : null,
   );
 }
@@ -132,8 +136,8 @@ export function amountCards(g, onPick) {
   const lost = amounts(g, -1).filter(({ m }) => !isWeekly(m)).sort(surest);
   const won = amounts(g, 1).sort(surest);
   return [
-    ...lost.map((x) => amountCard(x, onPick)),
-    won.length ? section("Who gained", ...won.map((x) => amountCard(x, onPick))) : null,
+    ...lost.map((x) => amountCard(x, onPick, g)),
+    won.length ? section("Who gained", ...won.map((x) => amountCard(x, onPick, g))) : null,
     lost.length + won.length > 1 ? el("small", "muted", "Sales and earnings are different measures, so these are not added together.") : null,
   ];
 }
@@ -162,20 +166,25 @@ export function providerRows(g, capabilities = []) {
   const rows = answersBy(g);
   if (!rows.length) return div("", el("p", "muted", "No provider has been asked about this one yet."), also);
   const left = unanswered(g);
+  const missingReceipts = noReceiptsNote(g);
   return section(
     "Who answered what",
     el("p", "muted", "Open a provider to see what it was asked, what it said and what stands behind it."),
+    missingReceipts ? el("p", "muted", missingReceipts) : null,
     div(
       "companies",
       ...rows.map((p) => {
-        const role = capabilities.find((x) => p.id && x.id === p.id)?.role;
+        const cap = capabilities.find((x) => (p.id && x.id === p.id) || (p.name && x.slug === p.name));
+        const role = cap?.role;
+        const title = providerTitle(p, capabilities);
+        const meta = [p.name && p.name !== title ? p.name : null, p.id ? `miner #${p.id}` : null, p.builder ? `Built by ${p.builder}` : null].filter(Boolean).join(" · ");
         const box = el(
           "details",
           "answers",
           el(
             "summary",
             "company provider",
-            span("company-copy", el("strong", "", p.name), role ? el("small", "", role) : null, p.builder ? el("small", "", `Built by ${p.builder}`) : null),
+            span("company-copy", el("strong", "", title), role ? el("small", "", role) : null, meta ? el("small", "muted", meta) : null),
             span("tally", el("strong", "", String(p.ok)), el("small", "", p.ok === p.calls ? (p.calls === 1 ? "answer" : "answers") : `of ${p.calls} answered`)),
           ),
         );
@@ -201,6 +210,14 @@ function providerAnswers(p) {
         "answer",
         el("p", "q", a.question),
         a.ok ? (a.answer ? el("p", "", a.answer) : null) : el("p", "bad", `No answer: ${a.error}`),
+        a.receiptUrl
+          ? div(
+              "row wrap",
+              a.receiptSummary ? el("small", "muted", `${a.receiptSummary} ·`) : null,
+              link(a.receiptUrl, icon("external", 13), "Open the raw proof"),
+            )
+          : null,
+        a.intentNote ? el("small", "muted", a.intentNote) : null,
         a.ok && !a.facts.length ? el("small", "muted", "Nothing from this answer was added to the map.") : null,
         a.facts.length
           ? details(

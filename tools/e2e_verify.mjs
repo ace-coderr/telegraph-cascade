@@ -764,25 +764,39 @@ try {
     assert.deepEqual(errors, [], `first visit ${w}: ${errors.join("; ")}`);
     await ctx.close();
   }
+  // Sources on a phone with the panel at half height: once the map is still, no name is drawn over another.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.goto(`${base}/providers?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+    await settle(page);
+    await page.locator(".sheet-grip").press("ArrowUp");
+    await page.waitForFunction(() => document.querySelector("#sheet").dataset.snap === "half");
+    await page.waitForTimeout(2500);
+    const names = await page.evaluate(() => [...document.querySelectorAll(".stage .node:not(.label-off):not(.leaving) .label")].map((l) => ({ text: l.textContent, ...l.getBoundingClientRect().toJSON() })));
+    const over = names.flatMap((a, i) => names.slice(i + 1).filter((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3).map((b) => `${a.text} over ${b.text}`));
+    assert.deepEqual(over, []);
+    assert.ok(names.some((n) => n.text === "Woolworths Group"), "the company the map is about is named");
+    await ctx.close();
+  }
   // On a phone the result is below the form. Waiting, failing and a single answer all have to be seen.
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const page = await ctx.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    let next, release;
+    let next, held;
+    // Each answer waits until the journey lets it go. Letting it go before the request has arrived works too.
     const reply = (kind) => {
       next = kind;
-      const held = new Promise((r) => (release = r));
-      return () => release(held);
+      let open;
+      held = new Promise((r) => (open = r));
+      return () => open();
     };
     await page.route("**/api/situation", async (r) => {
-      const kind = next;
+      const kind = next, wait = held;
       const body = r.request().postDataJSON();
-      await new Promise((done) => {
-        const go = release;
-        release = () => (go?.(), done());
-      });
+      await wait;
       if (kind === "offline") return r.abort();
       if (kind === "failed") return r.fulfill({ status: 502, json: { ok: false } });
       if (kind === "unclear") return r.fulfill({ status: 422, json: { ok: false, limited: "Cascade could not tell what you do from those words." } });
@@ -860,9 +874,11 @@ try {
     send();
     await page.waitForSelector(".brief.about");
     // Simulate: the contract box is folded away, an example fills in the choices, and the wait and failure are seen.
+    let release;
+    const simulated = new Promise((done) => (release = done));
     await page.route("**/api/detonate", async (r) => {
       if (r.request().method() !== "POST") return r.continue();
-      await new Promise((done) => (release = done));
+      await simulated;
       await r.fulfill({ status: 502, json: { ok: false } });
     });
     await page.goto(`${base}/detonate`, { waitUntil: "domcontentloaded" });
@@ -887,7 +903,11 @@ try {
     assert.match(money, /\$180M in lost sales/);
     assert.match(money, /\$10M to \$20M/);
     assert.match(money, /not added together/);
-    assert.doesNotMatch(money, /\$(190|195|200|320|330|340)M/);
+    assert.doesNotMatch(money.replace(/\$200M for each week/, ""), /\$(190|195|200|320|330|340)M/);
+    // The amount says which days it covers, and each name that may gain links to the report that named it.
+    assert.match(money, /This covers 8 to 13 December only\. Anything lost after that is not in it\. On 23 Dec, Craig Woolford, MST Marquee, put it at about \$200M for each week/);
+    assert.ok(await page.locator(".may-gain a[href^='https://']").count(), "the report that names who may gain is linked");
+    assert.match(money, /Woolworths Group shares\s+3 Dec to \d+ Dec\. The market as a whole/);
     assert.equal(await page.locator(".amount-card", { hasText: /\$140M/ }).count(), 0);
     assert.deepEqual(errors, [], `phone waiting: ${errors.join("; ")}`);
     await ctx.close();
@@ -961,7 +981,7 @@ try {
     const you = page.locator('.stage .node[data-id="you"]:not(.leaving)');
     await you.waitFor({ state: "attached", timeout: 45000 });
     assert.match(await you.getAttribute("aria-label"), /Possible exposure/);
-    assert.doesNotMatch(await you.getAttribute("aria-label"), /Order \d/);
+    assert.doesNotMatch(await you.getAttribute("aria-label"), /from the hack/);
     await ctx.close();
   }
   // Every incident's own pages, and coming to My situation from one of them.

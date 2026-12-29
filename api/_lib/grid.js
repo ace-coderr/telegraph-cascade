@@ -15,9 +15,10 @@ export function regionPlace(region) {
 /** The capital that stands for a region when a miner needs one place. */
 export const capitalOf = (region) => ({ city: CAPITALS[region][0], state: CAPITALS[region][3] });
 
-// Where to draw "your sites": inside the state, because the service does not ask for addresses.
-const INSIDE = { NSW: [-32.2, 147.6], ACT: [-35.45, 149.0], VIC: [-36.9, 143.6], QLD: [-23.8, 148.2], SA: [-32.6, 138.9], TAS: [-41.9, 146.6], WA: [-29.5, 119.5], NT: [-19.5, 133.6] };
-export const statePlace = (state) => ({ city: null, country: "Australia", lat: INSIDE[state][0], lon: INSIDE[state][1], region: state, basis: "Drawn inside the state you selected. Your sites' actual locations are not known." });
+// A state on its own is not a point, so none is drawn: the map shades the state. `closest` is the capital, which is
+// where the checks for that state are made.
+const CLOSEST = { NSW: "Sydney", ACT: "Canberra", VIC: "Melbourne", QLD: "Brisbane", WA: "Perth", SA: "Adelaide", TAS: "Hobart", NT: "Darwin" };
+export const statePlace = (state) => ({ city: null, country: "Australia", lat: null, lon: null, region: state, area: state, closest: CLOSEST[state], basis: "Somewhere in the state you gave. No point is drawn, because the actual location is not known." });
 
 // The towns a person can name (the list in conditions.js), at their town centres. A pin there is the town, not an address.
 const TOWN_AT = {
@@ -28,7 +29,7 @@ const TOWN_AT = {
   Adelaide: [-34.9285, 138.6007], "Mount Gambier": [-37.8284, 140.7804], Hobart: [-42.8821, 147.3272], Launceston: [-41.4332, 147.1441],
   Canberra: [-35.2809, 149.13], Darwin: [-12.4634, 130.8456], "Alice Springs": [-23.698, 133.8807],
 };
-/** Where to draw "you": at the town the person named, or else inside their state, saying which it is. */
+/** Where "you" are: at the town the person named, or else only somewhere in their state. */
 export const townPlace = (state, town) =>
   town && TOWN_AT[town]
     ? { city: town, country: "Australia", lat: TOWN_AT[town][0], lon: TOWN_AT[town][1], region: state, basis: `Drawn at ${town}, the town you named. Your exact address is not known.` }

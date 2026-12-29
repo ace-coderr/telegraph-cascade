@@ -109,10 +109,27 @@ export async function addConditions(graph, env = process.env, options = {}, now 
 const TOWNS = { NSW: ["Sydney", "Newcastle", "Wollongong", "Dubbo"], VIC: ["Melbourne", "Geelong", "Ballarat", "Bendigo"], QLD: ["Brisbane", "Cairns", "Townsville", "Gold Coast", "Toowoomba"], WA: ["Perth", "Bunbury", "Albany", "Kalgoorlie"], SA: ["Adelaide", "Mount Gambier"], TAS: ["Hobart", "Launceston"], ACT: ["Canberra"], NT: ["Darwin", "Alice Springs"] };
 // Quincybob's approach, from pull request #27: the town is picked out of what a person wrote where their words already
 // are, so only the state and a town from this list ever go into a web address.
-/** The town from the list above that `text` names, or null. */
+// Said beside a place, these mark where someone is, or where their goods come from or go.
+const HOME = /\b(?:live|based|located|situated|work|run|own|manage|operate|i(?: a|')m|we(?: a|')re|(?:my|our|the) (?:\w+ )?(?:shop|store|garage|salon|cafe|clinic|farm|office|business|bakery|factory|restaurant|pharmacy|practice|studio|workshop|stall|stand|school|hotel|home|house|yard|site))\b/i;
+const AWAY = /\b(?:buy|get|order|orders|source|import|supplier|suppliers|wholesaler|warehouse|depot|sends?|comes?|arrives?|ship|ships|export|exports|customers|parts|stock|goods|brother|sister|friend|partner)\b/i;
+/** How likely a place named in `text` is where the person is, lowest first: "my shop is in Cairns", then "in Cairns", then a bare
+ * "Cairns", then "from Brisbane". A tie goes to the one written first. Infinity when it is not named. */
+export function nearness(text, name, flags = "gi") {
+  const at = [...String(text || "").matchAll(new RegExp(`\\b${name}\\b`, flags))].map((m) => {
+    // Only the words since the last break belong to this place.
+    const before = m.input.slice(0, m.index).split(/[,.;:]|\b(?:and|but|while|though)\b/i).at(-1);
+    const moved = /\b(?:from|to|via|through)\s+(?:the\s+)?$/i.test(before) && !/\b(?:am|i'm|work|working|trade|operate) from\s+(?:the\s+)?$/i.test(before);
+    const inside = /\b(?:in|at|near|around|outside|from)\s+(?:the\s+|regional\s+)?$/i.test(before);
+    const how = moved ? 4 : inside && HOME.test(before) ? 0 : inside && !AWAY.test(before) ? 1 : AWAY.test(before) ? 3 : 2;
+    return how * 1e6 + m.index;
+  });
+  return Math.min(Infinity, ...at);
+}
+/** The town from the list above where `text` says the person is, or null. */
 export function townIn(state, text = "") {
   if (!Object.hasOwn(TOWNS, state)) return null;
-  return TOWNS[state].find((t) => new RegExp(`\\b${t}\\b`, "i").test(text)) || null;
+  const [best] = TOWNS[state].map((t) => ({ t, at: nearness(text, t) })).filter((x) => x.at < Infinity).sort((a, b) => a.at - b.at);
+  return best?.t || null;
 }
 /** The storm risk, and the grid price where there is one, for a person in `state` and, if they named one, `town`. */
 export async function nearby(state, town = "", env = process.env, options = {}, now = Date.now()) {

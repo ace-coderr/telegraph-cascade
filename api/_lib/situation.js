@@ -16,7 +16,7 @@ import { townPlace } from "./grid.js";
 import { core, listed } from "./entities.js";
 import { LINKED_NAMES } from "./company-links.js";
 import { INCIDENTS } from "./records.js";
-import { townIn } from "./conditions.js";
+import { nearness, townIn } from "./conditions.js";
 import { nodeOf, shared, suppliersOf } from "./chain.js";
 import { latest, candidates } from "./store.js";
 import { withRereads } from "./quotes.js";
@@ -52,12 +52,14 @@ const INDUSTRY = {
 };
 
 const STATES = { NSW: "new south wales|nsw|sydney|newcastle|wollongong|dubbo", VIC: "victoria|vic|melbourne|geelong|ballarat|bendigo", QLD: "queensland|qld|brisbane|cairns|townsville|gold coast|toowoomba", WA: "western australia|wa|perth|bunbury|albany|kalgoorlie", SA: "south australia|sa|adelaide|mount gambier", TAS: "tasmania|tas|hobart|launceston", ACT: "australian capital territory|act|canberra", NT: "northern territory|nt|darwin|alice springs" };
-/** States named in the text. Short forms count only in capitals, so "act" and "sa" in a sentence are not places. */
+/** States named in the text, the one where the person is first. Short forms count only in capitals, so "act" and "sa" in a sentence are not places. */
 export function statesIn(text) {
   const t = String(text || "");
   return Object.entries(STATES)
-    .filter(([code, names]) => new RegExp(`\\b${code}\\b`).test(t) || names.split("|").some((n) => n.length > 3 && new RegExp(`\\b${n}\\b`, "i").test(t)))
-    .map(([code]) => code);
+    .map(([code, names]) => ({ code, at: Math.min(nearness(t, code, "g"), ...names.split("|").filter((n) => n.length > 3).map((n) => nearness(t, n))) }))
+    .filter((x) => x.at < Infinity)
+    .sort((a, b) => a.at - b.at)
+    .map((x) => x.code);
 }
 
 const clip = (s, n) => (typeof s === "string" ? s.replace(/https?:\/\/\S+/g, "").replace(/[<>{}\u0000-\u001f]/g, " ").replace(/\s*\u2014\s*/g, ", ").replace(/\s+/g, " ").trim().slice(0, n) : "");
@@ -77,7 +79,7 @@ export function promptFor(text, answers = []) {
     "Be specific to this line of work, and put what is most particular to it first.",
     "Always cover what it buys to sell or work with, and the maker or wholesaler it could buy that from, never a shop or rival (supplies); how its customers usually pay in this trade, including any lender, insurer, claims system or public funding that pays for them (payments);",
     "who moves its goods or stock in and out, and what kind of carrier (transport); and which regulator or official body it answers to, by its exact name (rules).",
-    "Name only organisations you are sure exist and that serve this trade. Do not list general shops or office suppliers.",
+    "Name only organisations you are sure exist, that serve this trade and that sell or operate in Australia today. Leave out any that do not ship or trade here. Do not list general shops or office suppliers.",
     `If the words are random letters or say nothing about anyone's work, home, study or place, reply only {"unclear":true}. A few plain words such as "cafe owner" are enough to answer.`,
     "Otherwise reply with minified JSON only, no markdown:",
     `{"needs":[${NEEDS} of {"kind":one of ${UP.join("|")},"what":"max 4 words","who":["0 to 2 real organisations likely to provide it there"],"behind":"what that in turn relies on, max 5 words","if_lost":"what then happens and how soon, as a full effect, never just the thing lost, max 12 words, e.g. patients can't claim, so bookings drop within days"}],`,
@@ -88,7 +90,7 @@ export function promptFor(text, answers = []) {
   ].filter(Boolean).join(" ");
 }
 /** Raise when replies are read or lined up differently. A change to the question itself is picked up on its own. */
-const ANSWER_FORM = 5;
+const ANSWER_FORM = 6;
 /** Part of every saved answer's key, so one made under another question or form is never given back. */
 export const VERSION = `${ANSWER_FORM}-${createHash("sha256").update(promptFor("?")).digest("hex").slice(0, 8)}`;
 
@@ -108,6 +110,64 @@ const textOf = (data) => data?.choices?.[0]?.message?.content ?? data?.response_
 
 const TOPIC = /^(supplier|power|payment|transport|delivery|sales|selling)s?( (origin|provider|method|network|channel)s?)?$/i;
 
+// Accounting software keeps the books; it does not move the money. The models file it under payments because an invoice is
+// sent from it, which put Xero and MYOB beside an insurer as a truck driver's "payments". Those names go under software.
+// "Sage" alone is the accounting package, but Sage Pay is a payment firm; "Wave" counts only as Wave Accounting or Wave
+// Financial, since the word alone could be anything.
+export const BOOKS = /^(xero|myob|quickbooks|intuit quickbooks|reckon( one)?|sage( accounting| business cloud| 50| intacct)?|freshbooks|wave (accounting|financial)|waveapps|zoho books)$/i;
+/** Moves accounting software named under payments into the software row, making that row when the answer had none. */
+export function refile(needs) {
+  const pay = needs.find((x) => x.kind === "payments");
+  const books = pay?.who.filter((w) => BOOKS.test(w)) || [];
+  if (!books.length) return needs;
+  pay.who = pay.who.filter((w) => !BOOKS.test(w));
+  const soft = needs.find((x) => x.kind === "software");
+  if (soft) soft.who = [...new Set([...soft.who, ...books])].slice(0, 2);
+  else needs.push({ kind: "software", what: "Accounting software", who: books, behind: "", ifLost: "" });
+  return needs;
+}
+
+// Models file a row under the wrong kind: diesel under supplies, a driver's rest under fuel. Only a row whose own words
+// leave no doubt is moved.
+const FUEL_ONLY = /^((bulk|truck|vehicle) )?(diesel|petrol|unleaded|fuel)( (fuel|supply|supplies|and petrol|and diesel|and adblue))?$/i;
+const RESTING = /\b(driver|staff|worker)s? (rest|breaks?|fatigue)\b|\b(rest (breaks?|stops?|time)|fatigue)\b/i;
+const MOVES = [
+  ["fuel", "people", RESTING],
+  ["supplies", "fuel", FUEL_ONLY],
+];
+function refiled(needs) {
+  for (const [from, to, words] of MOVES) {
+    const i = needs.findIndex((x) => x.kind === from && words.test(x.what));
+    if (i < 0) continue;
+    const row = needs[i];
+    const there = needs.find((x) => x.kind === to);
+    if (there) {
+      there.who = [...new Set([...there.who, ...row.who])].slice(0, 2);
+      needs.splice(i, 1);
+    } else needs[i] = { ...row, kind: to };
+  }
+  return needs;
+}
+
+// Companies visitors were given that do not serve Australia, and names that say they are another country's.
+const NOT_HERE = /^(candle ?science|bath (and|&) body works( wholesale)?)$|\((usa?|uk|united states|united kingdom|canada)\)$|\b(usa|uk)$/i;
+
+// Who relies on the person is asked for in three kinds. A reply that called them "patients" or "clients" had those rows
+// dropped, so such a word is read as the kind it means.
+const SERVED = [
+  ["resellers", /\b(resellers?|business(es)?|retailers?|shops?|stores?|stockists?|distributors?|wholesalers?|supermarkets?|b2b)\b/i],
+  ["community", /\b(community|communities|public|residents?|locals?|famil(y|ies)|dependants?|households?|neighbours?|towns?|people)\b/i],
+  ["customers", /\b(customers?|clients?|patients?|consumers?|shoppers?|buyers?|diners?|guests?|passengers?|students?|members?|users?)\b/i],
+];
+const servedAs = (words) => SERVED.find(([, re]) => re.test(words))?.[0];
+/** A row's kind as one of ours. Everything in the list of who relies on the person is someone who does. */
+function kindOf(x, inServes) {
+  const kind = String(x?.kind || "").toLowerCase().trim();
+  if (DOWN.includes(kind)) return kind;
+  if (inServes) return servedAs(kind) || servedAs(String(x?.what || "")) || "customers";
+  return UP.includes(kind) ? kind : servedAs(kind) || kind;
+}
+
 /** Reads one answer. Anything not in the agreed shape is dropped; null when nothing usable is left. */
 export function readAnswer(data) {
   const raw = String(textOf(data) || "");
@@ -126,13 +186,14 @@ export function readAnswer(data) {
       const what = clip(x?.what, 60);
       if (!what || !kinds.includes(x.kind) || seen.has(x.kind)) return [];
       seen.add(x.kind);
-      const who = (Array.isArray(x.who) ? x.who : []).flatMap((w) => (typeof w === "string" ? w.split(/ or /i) : [])).map((w) => clip(w.replace(/["\u201c\u201d]/g, ""), 60)).filter(isName).slice(0, 2);
+      const who = (Array.isArray(x.who) ? x.who : []).flatMap((w) => (typeof w === "string" ? w.split(/ or /i) : [])).map((w) => clip(w.replace(/["\u201c\u201d]/g, ""), 60)).filter((w) => isName(w) && !NOT_HERE.test(w)).slice(0, 2);
       return [{ kind: x.kind, what, who, behind: clip(x.behind, 80), ifLost: clip(x.if_lost, 140) }];
     });
   };
   // One of the models puts the people served in the first list and gives its question without a list. Both are read.
-  const all = [body.needs, body.serves].flatMap((l) => (Array.isArray(l) ? l : []));
-  const needs = rows(all, UP);
+  const listOf = (l, inServes) => (Array.isArray(l) ? l : []).map((x) => x && { ...x, kind: kindOf(x, inServes) }).filter(Boolean);
+  const all = [...listOf(body.needs, false), ...listOf(body.serves, true)];
+  const needs = refiled(refile(rows(all, UP)));
   const serves = rows(all, DOWN);
   const asks = [body.ask].flat().slice(0, 1).flatMap((x) => {
     const q = clip(x?.q, 120);
@@ -270,6 +331,18 @@ const sameFirm = (a, b) => {
   return short.includes(" ") && `${long} `.startsWith(`${short} `);
 };
 
+/** "Ampol" in one row and "Ampol Australia" in another are one company, so every row shows the shorter name. */
+function oneSpelling(sides) {
+  const all = [...sides.needs, ...sides.serves].flatMap((row) => row.names);
+  const opens = (short, long) => core(short) && core(short) === core(long) && `${plain(long)} `.startsWith(`${plain(short)} `);
+  const spelt = new Map(all.map((n) => [n.name, all.reduce((best, m) => (opens(m.name, best) ? m.name : best), n.name)]));
+  for (const row of [...sides.needs, ...sides.serves]) {
+    const seen = new Set();
+    row.names = row.names.map((n) => ({ ...n, name: spelt.get(n.name) })).filter((n) => !seen.has(n.name) && seen.add(n.name));
+  }
+  return sides;
+}
+
 /** Lines two answers up by kind. `answers` is [{ miner, read }], where read may be null. `typed` is the visitor's own
  *  words. A name is `open` when both services gave it, Cascade has its own record of it, or the visitor typed it.
  *  One service alone can make a company up. */
@@ -313,7 +386,7 @@ export function combine(answers, cascades = [], typed = "") {
       // What is most particular to the work comes first, whether or not both services said it.
       .sort((a, b) => (OWN[a.kind] ?? 0) - (OWN[b.kind] ?? 0) || a.at - b.at || Number(b.agreed) - Number(a.agreed))
       .map(({ at, ...row }) => row);
-  return { needs: side("needs", UP), serves: side("serves", DOWN) };
+  return oneSpelling({ needs: side("needs", UP), serves: side("serves", DOWN) });
 }
 
 // A question whose answer would not change the list is not put to the person, and one about something on it comes first.

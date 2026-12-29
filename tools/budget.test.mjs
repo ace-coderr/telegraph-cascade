@@ -379,3 +379,17 @@ test("A run with no readable answer does not use one of a visitor's six, twice a
     globalThis.fetch = real;
   }
 });
+
+test("The page says the same daily limit the server holds to, from one place", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const { VISITOR_SITUATIONS } = await import("../public/core.js");
+  assert.equal((await import("../api/_lib/budget.js")).VISITOR_SITUATIONS, VISITOR_SITUATIONS);
+  const page = read("../public/app.js");
+  assert.match(page, /up to \$\{VISITOR_SITUATIONS\} times a day/);
+  assert.match(page, /does not use up one of your \$\{VISITOR_SITUATIONS\}\./);
+  // No page writes the number out by hand, and the setup guide, which does, agrees with it.
+  for (const p of ["../public/app.js", "../public/index.html", "../public/panels.js", "../public/next.js"]) assert.doesNotMatch(read(p), /one of your \d|\d (times|runs) a day/, p);
+  const word = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"][VISITOR_SITUATIONS];
+  assert.match(read("../docs/TELEGRAPH_SETUP.md"), new RegExp(`own situation ${word} times a day`));
+});

@@ -295,6 +295,26 @@ test("only a town from the fixed list is taken from what a person wrote, so thei
   assert.equal((await withFetch(() => ({}), () => nearby("VIC", "Jane Citizen, 12 High Street", {}))).r.city, "Melbourne");
 });
 
+test("the storm risk, grid and pin are for where the person is, not where their goods come from", async () => {
+  const { townIn } = await import("../api/_lib/conditions.js");
+  for (const [text, state, town] of [
+    ["I run a small pharmacy in Cairns and my medicines come by road from Brisbane", "QLD", "Cairns"],
+    ["I run a cafe in Hobart and my coffee comes from Melbourne", "TAS", "Hobart"],
+    ["My flour comes from Melbourne and I run a bakery in Adelaide", "SA", "Adelaide"],
+    ["Perth cafe, beans from Sydney", "WA", "Perth"],
+    ["I drive from Geelong to Ballarat", "VIC", "Geelong"],
+    ["I sell strawberries in Western Australia", "WA", null],
+    ["My brother in Sydney sends stock to my store in Albany", "WA", "Albany"],
+    ["I get my parts in Melbourne. My garage is in Launceston", "TAS", "Launceston"],
+    ["I buy in Sydney and sell in Brisbane", "QLD", "Brisbane"],
+    ["I work from Ballarat", "VIC", "Ballarat"],
+  ]) {
+    assert.equal(statesIn(text)[0], state, text);
+    assert.equal(townIn(state, text), town, text);
+  }
+  assert.deepEqual(statesIn("I act for people and sa on"), []);
+});
+
 test("the general model's text is read under either name it is declared by", async () => {
   const { readAnswer } = await import("../api/_lib/situation.js");
   const text = JSON.stringify({ needs: [need("power", "electricity")], serves: [] });
@@ -308,9 +328,10 @@ test("you are drawn at the town you named, and inside your state only when you n
   const perth = townPlace("WA", "Perth");
   assert.deepEqual([perth.city, perth.lat, perth.lon, perth.region], ["Perth", -31.9505, 115.8605, "WA"]);
   assert.match(perth.basis, /Drawn at Perth, the town you named\. Your exact address is not known\./);
+  // Margaret River is not on the list: no point is made up for it, and Perth is named as the closest place checked.
   const wa = townPlace("WA", null);
-  assert.equal(wa.city, null);
-  assert.match(wa.basis, /Drawn inside the state/);
+  assert.deepEqual([wa.city, wa.lat, wa.lon, wa.area, wa.closest], [null, null, null, "WA", "Perth"]);
+  assert.match(wa.basis, /No point is drawn/);
   // Every town a person can name (conditions.js) has a place, and it is on land.
   const { readFileSync } = await import("node:fs");
   const listed = [...readFileSync("api/_lib/conditions.js", "utf8").match(/const TOWNS = (\{[^\n]*\});/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
@@ -343,8 +364,8 @@ test("a situation names its town on the pin, and asks a port wait only for goods
   assert.equal(importer.r.delays.supplies.status, "checked");
 
   const farm = await withFetch(reply, () => situation({ text: "I run a dairy farm in Gippsland, Victoria", env: {} }));
-  assert.equal(farm.r.place.city, null, "no listed town: drawn inside the state, and it says so");
-  assert.match(farm.r.place.basis, /Drawn inside the state/);
+  assert.equal(farm.r.place.lat, null, "no listed town: no point, only the state");
+  assert.equal(farm.r.place.closest, "Melbourne");
 });
 
 test("words that say goods go by sea", async () => {
@@ -632,4 +653,57 @@ test("where a state has no port on the list, the one checked is called the neare
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("accounting software named under payments is filed under software", async () => {
+  const { readAnswer, refile } = await import("../api/_lib/situation.js");
+  const said = { needs: [{ kind: "payments", what: "Freight invoices", who: ["National Transport Insurance", "Xero"], behind: "", if_lost: "" }] };
+  const r = readAnswer({ choices: [{ message: { content: JSON.stringify(said) } }] });
+  const pay = r.needs.find((x) => x.kind === "payments");
+  const soft = r.needs.find((x) => x.kind === "software");
+  assert.deepEqual(pay.who, ["National Transport Insurance"]);
+  assert.deepEqual(soft.who, ["Xero"]);
+  // A software row the model already gave keeps its own names first.
+  const both = refile([{ kind: "payments", what: "p", who: ["Square", "QuickBooks"] }, { kind: "software", what: "s", who: ["Shopify"] }]);
+  assert.deepEqual(both.find((x) => x.kind === "payments").who, ["Square"]);
+  assert.deepEqual(both.find((x) => x.kind === "software").who, ["Shopify", "QuickBooks"]);
+  // Sage Pay takes payments and a bare "Wave" is any word; only the accounting packages move.
+  const near = refile([{ kind: "payments", what: "p", who: ["Sage Pay", "Wave"] }, { kind: "software", what: "s", who: [] }]);
+  assert.deepEqual(near.find((x) => x.kind === "payments").who, ["Sage Pay", "Wave"]);
+  const exact = refile([{ kind: "payments", what: "p", who: ["Sage", "Wave Accounting"] }]);
+  assert.deepEqual(exact.find((x) => x.kind === "software").who, ["Sage", "Wave Accounting"]);
+  // Payment firms stay where they are.
+  assert.deepEqual(refile([{ kind: "payments", what: "p", who: ["Tyro", "Commonwealth Bank"] }])[0].who, ["Tyro", "Commonwealth Bank"]);
+});
+
+test("Ampol and Ampol Australia are one company in every row, and fuel and a driver's rest are filed where they belong", () => {
+  const row = (kind, what, who = []) => ({ kind, what, who, behind: "b", if_lost: "l" });
+  const a = readAnswer({ answer: JSON.stringify({ needs: [row("supplies", "Diesel fuel", ["Ampol Australia"]), row("fuel", "Driver rest")], serves: [] }) });
+  assert.deepEqual(a.needs.map((x) => [x.kind, x.what]), [["fuel", "Diesel fuel"], ["people", "Driver rest"]]);
+  const b = readAnswer({ answer: JSON.stringify({ needs: [row("payments", "fuel card", ["Ampol"]), row("supplies", "Diesel parts")], serves: [] }) });
+  assert.ok(b.needs.some((x) => x.kind === "supplies" && x.what === "Diesel parts"), "parts are not fuel");
+  const out = combine([{ miner: "A", read: a }, { miner: "B", read: b }], []);
+  assert.deepEqual([...new Set(out.needs.flatMap((x) => x.names.map((n) => n.name)))], ["Ampol"]);
+});
+
+test("companies that do not serve Australia are not suggested, and the question says so", async () => {
+  const who = ["CandleScience", "Bath & Body Works Wholesale", "Aussie Candle Supplies", "Widget Co (USA)"];
+  const read = readAnswer({ answer: JSON.stringify({ needs: [{ kind: "supplies", what: "wax", who: who.slice(0, 2) }, { kind: "equipment", what: "moulds", who: who.slice(2) }], serves: [] }) });
+  assert.deepEqual(read.needs.map((x) => x.who), [[], ["Aussie Candle Supplies"]]);
+  const { promptFor, REPLY_TOKENS } = await import("../api/_lib/situation.js");
+  assert.match(promptFor("I sell candles"), /sell or operate in Australia today/);
+  assert.equal(REPLY_TOKENS, 600);
+});
+
+test("who relies on you is not lost when a reply names them in its own words", () => {
+  const needs = [{ kind: "supplies", what: "medicines", who: [] }];
+  // A pharmacy in Townsville, and a truck driver from Darwin, with kinds outside the three asked for.
+  const chemist = readAnswer({ answer: JSON.stringify({ needs, serves: [{ kind: "Patients", what: "script patients" }, { kind: "people", what: "aged care residents" }] }) });
+  assert.deepEqual(chemist.serves.map((x) => x.kind), ["customers", "community"]);
+  const driver = readAnswer({ answer: JSON.stringify({ needs, serves: [{ kind: "businesses", what: "Alice Springs shops" }, { kind: "supplies", what: "seafood for buyers" }] }) });
+  assert.deepEqual(driver.serves.map((x) => x.kind), ["resellers", "customers"]);
+  assert.deepEqual(driver.needs.map((x) => x.kind), ["supplies"]);
+  // One model puts the people served in the first list.
+  const first = readAnswer({ answer: JSON.stringify({ needs: [...needs, { kind: "clients", what: "clinic patients" }] }) });
+  assert.deepEqual(first.serves.map((x) => x.kind), ["customers"]);
 });

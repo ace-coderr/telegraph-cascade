@@ -344,6 +344,17 @@ export function marketGroups(graph) {
   return { shown, aside };
 }
 
+/** The days a published amount covers, such as "8 to 13 December", when the map's own statement of that amount says so. Null when it does not. */
+export function periodOf(graph, n, m) {
+  const days = (t) => /\b\d{1,2}(?: [A-Z][a-z]+)? to \d{1,2} [A-Z][a-z]+\b/.exec(t || "")?.[0] || null;
+  const said = (graph.findings || []).filter((f) => f.kind === "demand" && f.subject === n.id && f.amount && f.amount.low === m.low && f.amount.high === m.high);
+  return days(m.measure) || said.map((f) => days(f.statement)).find(Boolean) || null;
+}
+/** The report that names a company as one that may gain, or null. */
+export const namedBy = (graph, n) => (graph.findings || []).filter((f) => f.kind === "demand" && f.subject === n.id).flatMap((f) => f.evidence || []).find((e) => /^https:\/\//.test(e.url || "")) || null;
+/** The company whose shares a market point follows. */
+export const ownerOf = (graph, market) => graph.nodes.find((n) => n.id === graph.links.find((l) => l.kind === "market" && l.to === market.id)?.from) || null;
+
 /** Shortest chain of links from the origin to a node, for "how does this reach me". */
 export function pathTo(graph, target) {
   const origin = graph.nodes.find((n) => n.depth === 0)?.id;
@@ -457,3 +468,6 @@ export function spendingAmount(measure, quote, amount) {
   const value = Number(matches[0][1]) * (/^b/i.test(matches[0][2]) ? 1000 : 1);
   return Number.isFinite(value) ? { ...amount, low: value, high: value } : null;
 }
+
+/** The most times a day one visitor may have their own situation asked about. The server holds to it and the page says it. */
+export const VISITOR_SITUATIONS = 6;

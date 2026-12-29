@@ -3,7 +3,7 @@
 // Telegraph Cascade. One persistent map with one panel beside it. Five steps lead through a hack (what happened, who it
 // reached, what it cost, who says so, what could follow); Replay, My situation, Forecast scores and Developers are tools.
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
-import { SIM_EXAMPLES, needsSites, answer, groups, lengthOf, recoveryWords } from "./simulate.js";
+import { SIM_EXAMPLES, needsSites, answer, groups, tenantsOf, lengthOf, recoveryWords } from "./simulate.js";
 import { createStage } from "./stage.js";
 import { CASES, furtherBack, startCase, tidy, allCases, workOut, caseMap } from "./cases.js";
 import { createSheet } from "./sheet.js";
@@ -11,11 +11,11 @@ import { createTide } from "./tide.js";
 import { STEPS, stepOf, inWords, head, nameOf, affectedHead, incidentOn, incidentsApart, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices } from "./steps.js";
 import { whatNext, providerComparison } from "./insight.js";
 import { find, examples } from "./find.js";
-import { nextSteps, tell, follow, watchWords } from "./next.js";
+import { nextSteps, tell, follow, watchWords, capitalNote } from "./next.js";
 import { ripplePanel, newRipple } from "./ripple-panel.js";
 import { rippleMap, aiName } from "./ripples.js";
 import { reportPanel } from "./report-panel.js";
-import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, companyNames, quoteCounts } from "./core.js";
+import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, companyNames, quoteCounts, VISITOR_SITUATIONS } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
 const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {}, ledger: [] }, mcpEvidence: { mcp_investigations: [] } };
@@ -230,6 +230,9 @@ phone.addEventListener("change", () => renderFoot());
 function renderFoot() {
   const i = stepOf(state.route);
   const foot = $("#step-foot");
+  // On a tool page on a wide screen the way back ends the guide, where it can't hide a button or an open list.
+  if (i < 0 && !phone.matches) $("#scroll").append(foot);
+  else $(".sheet-body .credit").before(foot);
   const asks = (label, inForm) => {
     const text = state.footprint.about.busy ? "Asking\u2026" : label;
     const b = btn("next", text, () => $(inForm)?.click(), text);
@@ -246,7 +249,9 @@ function renderFoot() {
     return foot.replaceChildren(asks("See what could affect me", ".ask-home .btn"));
   if (i < 0) {
     const back = STEPS[stepOf(state.step)];
-    return foot.replaceChildren(nextLink(back.route, `Back to ${back.title.toLowerCase()}`));
+    const small = nextLink(back.route, `Back to ${back.title.toLowerCase()}`);
+    small.className = "back-link";
+    return foot.replaceChildren(small);
   }
   const dots = div("step-dots", ...STEPS.map((_, k) => el("i", k === i ? "on" : "")));
   dots.setAttribute("role", "img");
@@ -286,7 +291,7 @@ function mapUi() {
     stage.setLayout(stage.layout === "geo" ? "rings" : "geo");
     mapUi();
   }, icon(stage.layout === "geo" ? "rings" : "map", 16), span("", stage.layout === "geo" ? "Rings" : "Map"));
-  layout.title = stage.layout === "geo" ? "Arrange by order of consequence" : "Arrange by location";
+  layout.title = stage.layout === "geo" ? "Arrange by steps from the hack" : "Arrange by location";
   const layerBtn = (name, label, ico) => {
     const b = btn("tool", label, () => {
       stage.setLayer(name, !stage.layers[name]);
@@ -347,7 +352,7 @@ function legend() {
     const item = (cls, text) => span(`lg ${cls}`, el("i"), text);
   const box = details(
     "Key",
-    div("lg-grid", item("o-0", "Origin"), item("o-1", "1st order"), item("o-2", "2nd order"), item("o-3", "3rd order"), item("o-4", "4th+")),
+    div("lg-grid", item("o-0", "Origin"), item("o-1", "1 step away"), item("o-2", "2 steps"), item("o-3", "3 steps"), item("o-4", "4 or more")),
     div("lg-grid", item("st-confirmed", "Confirmed"), item("st-stated", "Named in disclosure"), item("st-estimated", "Estimate"), item("st-documented", "Documented link, effect unknown"), item("st-observed", "Observed (market, DNS)"), item("st-possible", "Possible exposure: relationship only"), item("st-simulated", "Simulation")),
     div("lg-grid", item("shape-circle", "Organisation"), item("shape-sector", "Group or sector"), item("shape-market", "Shareholders"), item("shape-provider", "Provider"), item("unplaced", "Location not known, drawn near the company that links it")),
     el("small", "muted", "Halo size shows a quantified amount: red for losses, green for estimated gains. Moving dashes show the direction consequences travel. Lines are relationships, not freight routes. Companies sit at their head office, which is not always where the effect was felt. Cascade follows Australian incidents only."),
@@ -448,6 +453,10 @@ function paint({ fit = true, reveal = true, redraw = false } = {}) {
     stage.render(g, { simulation: simulating() || !!mine(), fitView: fit, reveal, redraw: redraw || !!g.mine });
     stage.setRegions(regionsFor(g));
     stage.setRegions(simulating() ? g.regions || [] : [], "simulated");
+    // Where only a state is known, the state itself is marked, before any route is picked too.
+    const said = state.route === "footprint" ? (state.footprint.route?.place || state.footprint.about.result?.place) : null;
+    const areas = [said, ...g.nodes.filter((n) => n.depth !== 0).map((n) => n.place)].map((p) => (p && p.lat == null ? p.area : null));
+    stage.setRegions(areas.filter(Boolean), "yours");
     applyDim(g);
     if (state.selected && g.nodes.some((n) => n.id === state.selected)) stage.select(state.selected, { focus: false });
   }
@@ -1061,7 +1070,7 @@ function replayBrief(g) {
   return div(
     "brief",
     head(state.asOf ? `${nameOf(g)}, as known on ${date(state.asOf, true)}` : `Replay what happened at ${nameOf(g)}`, state.asOf ? "Only what was published by that day is shown. Drag the timeline under the map to move." : "Drag the timeline under the map to see what was known on each day."),
-    div("stats", stat("Affected", String(s.affected ?? 0), s.affected ? `up to order ${s.depth}` : null), stat("Possibly exposed", String(s.possible ?? 0)), stat("Findings", String(s.findings)), stat("Quantified", String(s.quantified))),
+    div("stats", stat("Affected", String(s.affected ?? 0), s.affected ? `up to ${s.depth} ${s.depth === 1 ? "step" : "steps"} from the hack` : null), stat("Possibly exposed", String(s.possible ?? 0)), stat("Findings", String(s.findings)), stat("Quantified", String(s.quantified))),
     noneAffected(s),
     listNote(g),
     section("Published notices", ...steps.slice().reverse().map((x) => div("finding", div("row", el("strong", "", [incidentOn(incidentMeta(g.incidentId), x.at), x.delta].filter(Boolean).join(": ")), el("time", "mono", date(x.at, true))), el("p", "", x.known), x.predicted ? el("p", "muted", `Outlook then: ${x.predicted}`) : null, source(x.source)))),
@@ -1213,7 +1222,7 @@ async function detonateControls() {
   const cost = el("small", "muted");
   const showPower = () => {
     const codes = t.targets.find((x) => x.id === d.target)?.states;
-    cost.textContent = codes ? "This one is free unless you paste a contract, because nobody has to be asked." : "It asks outside services through Telegraph, which costs test USDC, so it does not start by itself.";
+    cost.textContent = codes ? "This one is free unless you paste a contract, because nobody has to be asked." : "It asks outside services, and each run is paid for in test money, not real money, so it does not start by itself.";
     power.hidden = !codes;
     if (!codes) return power.replaceChildren();
     const chips = div("chips", ...codes.map((s) => {
@@ -1304,6 +1313,9 @@ async function runDetonate() {
   right.setAttribute("aria-busy", "true");
   Object.assign(d, { busy: true, error: null });
   showWaiting();
+  // The message takes room at the top of the guide, so the period buttons are brought to just under it, whole.
+  const period = left.querySelector('[aria-label="Duration"]')?.closest(".field");
+  if (phone.matches && period) $("#scroll").scrollTop += period.getBoundingClientRect().top - $("#scroll").getBoundingClientRect().top - 4;
   try {
     const { result } = await request("/api/detonate", { target: d.target, durationHours: d.hours, scenario: d.scenario, contract: d.contract || "", ...(d.targets?.targets.find((x) => x.id === d.target)?.states ? { states: state.footprint.input.states, backupHours: +d.backup || 0 } : {}) }, 60000);
     if (n !== detSeq) return;
@@ -1360,7 +1372,8 @@ function termCard(t) {
 function sameCount(g) {
   const mine = g.compare?.find((c) => c.scenario === g.scenario);
   const twins = mine ? g.compare.filter((c) => c !== mine && c.exposed === mine.exposed) : [];
-  if (!twins.length) return null;
+  // With tenants listed, "come to 0" would read as nobody again.
+  if (!twins.length || (!mine.exposed && tenantsOf(g))) return null;
   const rows = [mine, ...twins];
   const timing = (c) => (c.firstDay ? (c.firstDay === c.lastDay ? `Felt from about day ${c.firstDay}.` : `Felt between about day ${c.firstDay} and day ${c.lastDay}.`) : c.exposed && g.target?.id.startsWith("grid:") ? "Felt from the first hour." : c.exposed ? "Nothing says how soon it would be felt." : "Nobody is counted as hit.");
   const labels = rows.map((c) => c.label);
@@ -1414,7 +1427,8 @@ function detonateBrief(g) {
   return div(
     "brief sim",
     div("brief-head", el("h2", "", `If ${g.target.name} fails`), el("p", "sim-setup muted", `Simulation · ${lengthOf(d.hours)} · ${g.scenarioLabel}`), ...answer(g).map((line) => el("p", "lead", line)), el("p", "muted", "This is a what-if. It has not happened, and nobody has worked out how likely it is to happen.")),
-    needsSites(g) ? btn("btn outline", "Choose where you operate", () => left.querySelector(".grid-inputs")?.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" }), icon("pin", 15), "Choose where you operate") : div("stats three", stat("Would feel it", String(s.exposed ?? hit.length), g.durationMatters === false ? "however long it lasts" : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or not certain", String(later.length + unsure.length)), stat("Steps away", String(s.depth ?? 0), s.depth ? "the furthest one hit" : null)),
+    needsSites(g) ? btn("btn outline", "Choose where you operate", () => left.querySelector(".grid-inputs")?.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" }), icon("pin", 15), "Choose where you operate") : !hit.length && tenantsOf(g) ? null : div("stats three", stat("Would feel it", String(s.exposed ?? hit.length), g.durationMatters === false ? "however long it lasts" : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or not certain", String(later.length + unsure.length)), stat("Steps away", String(s.depth ?? 0), s.depth ? "the furthest one hit" : null)),
+    g.nodes.some((n) => n.offMap) ? section("Not on the map: location not known", el("p", "muted", g.nodes.filter((n) => n.offMap).map((n) => n.name).join(", "))) : null,
     assumed ? section(`What ${g.scenarioLabel} means here`, el("p", "", assumed)) : null,
     d.targets?.targets.find((x) => x.id === g.target.id)?.recovery ? recoveryCard(g.target.id, d.hours) : null,
     hit.length ? section("Who would feel it", ...hit.slice(0, 14).map(person), hit.length > 14 ? details(`${hit.length - 14} more`, ...hit.slice(14).map(person)) : null) : null,
@@ -1514,7 +1528,7 @@ function footprintForm() {
 }
 
 // ---------- your own situation ----------
-const PRIVACY = "Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to 6 times a day.";
+const PRIVACY = `Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to ${VISITOR_SITUATIONS} times a day.`;
 const EXAMPLES = [
   "I sell strawberries at a roadside stand in Western Australia",
   "I run a hair salon in Adelaide and most people pay by card",
@@ -1606,7 +1620,7 @@ function aboutForm() {
       el("p", "muted", "Two miners from different builders are asked the same question through Telegraph. Their answers come from general knowledge, with no source."),
       el("p", "muted", "If you add a website, public DNS and web services are also checked (#6763, #6769). The website is not sent to those two miners."),
       el("p", "muted", "If you name a carrier, host or supplier that is not in Cascade's saved maps, recent outage and cyber incident news is checked (#6762)."),
-      el("p", "muted", "Each run may cost this site up to 0.06 test USDC (0.08 with a website). Answering a follow-up question does not use up one of your 3. The same question asked again within 3 hours gets the saved answer."),
+      el("p", "muted", `Each run may cost this site up to 0.06 in test money, not real money (0.08 with a website). Answering a follow-up question does not use up one of your ${VISITOR_SITUATIONS}. The same question asked again within 3 hours gets the saved answer.`),
     ),
   ];
 }
@@ -1638,6 +1652,8 @@ async function runAbout() {
   }
   a.busy = false;
   if (state.route !== "footprint") return;
+  // So the state that was read from the words is marked as soon as there is an answer.
+  paint({ fit: false });
   renderRight();
   if (a.error) sheet.open("half");
   else right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
@@ -1724,7 +1740,7 @@ function aboutBrief() {
   const metaLine = [...r.answers.map((x) => x.a), ...(r.domain ? [r.domain] : [])];
   return div(
     "brief about",
-    div("brief-head", el("h2", "", "What you rely on, and who relies on you"), el("p", "about-words", r.about), metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
+    div("brief-head", el("h2", "", "What you rely on, and who relies on you"), el("p", "about-words", r.about), r.place?.closest ? el("p", "muted", capitalNote(r.place.closest, r.states[0], ownWords(r))) : null, metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
     // With one answer there is nothing to compare it with, and the reader is told before the list, not after it.
     heard.length === 1 ? el("p", "notice", "Only one of the two AI services gave an answer that could be read, so nothing here has a second opinion.") : null,
     a.cases ? caseSection(r) : null,
@@ -1779,6 +1795,8 @@ function aboutBrief() {
   );
 }
 // ---------- what to watch and do next, for your own situation ----------
+/** Everything the person wrote: their words and their answers to the follow-up questions. */
+const ownWords = (r) => [r.about, ...(r.answers || []).map((x) => x.a)].join(". ");
 const nearbyNow = new Map();
 function watchCard(r) {
   const state = r.states[0];
@@ -1793,7 +1811,7 @@ function watchCard(r) {
       return null;
     }));
   nearbyNow.get(key).then((now) => {
-    const w = watchWords(now);
+    const w = watchWords(now, ownWords(r));
     body.replaceChildren(...[
       w.storm ? el("p", w.storm.act ? "notice" : "", w.storm.text, w.storm.act ? " Check the Bureau's warnings before you travel or open." : null) : null,
       w.price ? el("p", "", w.price.text, el("small", "muted", ` ${w.price.read}`)) : null,
@@ -2143,8 +2161,9 @@ function newsSection(news) {
             el("small", "muted", [item.publisher, item.publishedAt ? date(item.publishedAt, true) : null].filter(Boolean).join(" · ")),
           ),
         )
-      : [!checked ? el("p", "muted", `${news.miner}: not checked (${news.reason}).`) : null]),
-    el("small", "muted", `${news.note} Checked via ${news.miner}.`),
+      : [checked ? null : el("p", "muted", "News could not be checked just now.")]),
+    // Who was asked, and why it failed, are under Calls.
+    el("small", "muted", checked ? `${news.note} Checked via ${news.miner}.` : "This is not an all-clear."),
   );
 }
 function dnsCrossCheckSection(d) {

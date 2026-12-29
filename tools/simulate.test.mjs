@@ -55,3 +55,21 @@ test("a power cut with no sites chosen asks where you operate, and is not an emp
   assert.equal(answer(mine)[0], "Your sites in NSW: They are without power.");
   assert.equal(needsSites(g([])), false, "only a power grid asks");
 });
+
+test("listed tenants are not reported as nobody: the count and what is unknown are said", () => {
+  const tenant = (name) => ({ name, depth: 1, status: "documented", tenant: true });
+  const many = g([..."ABCDEFGHIJ"].map(tenant).concat({ name: "Dairy", depth: 2, status: "unknown", exposedFromDay: 8 }));
+  const said = answer(many);
+  assert.ok(said.includes("10 are listed as tenants, and nothing says how soon they'd feel it."), said.join(" "));
+});
+
+test("on the port map a tenant is drawn at Melbourne, and an unplaced name is kept off it", async () => {
+  const { geoLayout, project } = await import("../public/layout.js");
+  const melbourne = { city: "Melbourne", country: "Australia", lat: -37.8328, lon: 144.9183 };
+  const nodes = [{ id: "port", name: "Port", depth: 0, place: melbourne }, ...[..."ABCDEFGHIJKL"].map((id) => ({ id, name: id, depth: 1, kind: "organisation", status: "documented", tenant: true, place: melbourne })), { id: "far", name: "Far", depth: 1, kind: "organisation", offMap: true }];
+  const pos = geoLayout({ nodes, links: [] });
+  assert.equal(pos.has("far"), false);
+  const [x, y] = project(melbourne.lon, melbourne.lat);
+  // Tasmania's north coast is about 3 degrees south of Melbourne: 54 units down the map.
+  for (const id of "ABCDEFGHIJKL") assert.ok(pos.get(id).xy[1] < project(145, -40.5)[1] && Math.hypot(pos.get(id).xy[0] - x, pos.get(id).xy[1] - y) < 110, `${id} at ${pos.get(id).xy.map(Math.round)}`);
+});

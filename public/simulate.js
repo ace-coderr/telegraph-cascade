@@ -34,6 +34,9 @@ export function groups(g) {
 /** A power cut with none of the visitor's own sites in it: there is nothing to show until they say where they are. */
 export const needsSites = (g) => String(g.target?.id || "").startsWith("grid:") && !g.nodes.some((n) => n.userStated);
 
+/** How many of the companies shown are a published list's tenants: they are never counted as hit. */
+export const tenantsOf = (g) => g.nodes.filter((n) => n.depth > 0 && n.tenant).length;
+
 /** The answer first, in one to three sentences. */
 export function answer(g) {
   const { hit, listed, later, unsure } = groups(g);
@@ -49,7 +52,9 @@ export function answer(g) {
     out.push(`${list(hit.map((n) => n.name))} would feel it${when}.`);
   } else if (later.length) out.push(`Nobody Cascade knows of would feel it within ${days(g.horizonDays)}.`);
   if (later.length) out.push(`If it went on, ${list(later.map((n) => n.name))} could feel it from about day ${first(later)}.`);
-  if (!hit.length && !later.length)
+  const tenants = tenantsOf(g);
+  if (!hit.length && tenants) out.push(`${tenants} ${tenants === 1 ? "is listed as a tenant" : "are listed as tenants"}, and nothing says how soon ${tenants === 1 ? "it" : "they"}'d feel it.`);
+  else if (!hit.length && !later.length)
     out.push(
       listed.length
         ? `${list(listed.map((n) => n.name))} ${listed.length === 1 ? "uses" : "use"} ${name}, going by published contracts and lists. Nothing says how soon they would feel it.`

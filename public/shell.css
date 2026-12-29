@@ -846,14 +846,14 @@ button.company:hover {
   overflow-wrap: anywhere;
 }
 
-/* What is being waited for, pinned where it cannot scroll away. */
+/* What is being waited for. It has its own space above the guide, so it cannot scroll away or cover a control. */
 .ask-status {
-  position: sticky;
-  top: 0;
+  flex: none;
+  position: relative;
   z-index: 3;
   display: grid;
   gap: 10px;
-  margin-bottom: 16px;
+  margin: 8px 18px 8px;
   padding: 12px 14px;
   border-radius: 14px;
   border: 1px solid var(--accent);
@@ -869,4 +869,26 @@ button.company:hover {
 }
 .ask-status .spinner {
   flex: none;
+}
+
+/* The way back from a tool page is a small link. */
+.step-foot:has(> .back-link:only-child) {
+  padding-block: 4px;
+  border-top: 1px solid var(--line);
+}
+.scroll > .step-foot {
+  flex: none;
+  padding: 6px 22px 12px;
+}
+/* The current step carries its own colour, so its words read against it wherever the sliding mark is. */
+.rail-steps .rail-item[aria-current],
+.rail-steps .rail-item[aria-current]:hover {
+  background: var(--pick);
+}
+/* On a phone the top of the map holds its buttons, so a short message sits just above the guide. */
+@media (max-width: 899px) {
+  .toast {
+    top: auto;
+    bottom: min(calc(var(--sheet-h) + 8px), calc(100dvh - 190px));
+  }
 }
