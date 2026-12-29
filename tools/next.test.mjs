@@ -146,3 +146,18 @@ test("near you: a high risk asks for action, and anything not checked is said to
   // An unreadable notice is neither good nor bad news.
   assert.equal(nearShort("TAS", null, grid(null)).lines.length, 1);
 });
+
+test("the short answer names the thing itself, from the same item as what happens if it stopped", () => {
+  const item = (what, ifLost, miner = "A") => ({ miner, what, ifLost, behind: "" });
+  const need = (kind, label, ...items) => ({ kind, label, said: items, names: [] });
+  const of = (...needs) => inShort({ needs });
+  // Two answers name different things in one group: the one that bites soonest is shown, with its own words.
+  const a = of(need("equipment", "Equipment and premises", item("delivery van", "jobs slip within a week"), item("coffee machine", "no coffee, so the shop shuts the same day", "B")));
+  assert.deepEqual([a.what, a.loss, a.label], ["coffee machine", "no coffee, so the shop shuts the same day", "Equipment and premises"]);
+  // Nothing says how soon: still one item for both.
+  const b = of(need("equipment", "Equipment and premises", item("oven", ""), item("fridge", "stock spoils", "B")));
+  assert.deepEqual([b.what, b.loss], ["fridge", "stock spoils"]);
+  // No item says what happens: the group alone, as before.
+  const c = of(need("equipment", "Equipment and premises", item("oven", "")));
+  assert.deepEqual([c.what, c.loss, c.label], ["", "", "Equipment and premises"]);
+});

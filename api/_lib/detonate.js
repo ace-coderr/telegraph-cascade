@@ -10,6 +10,7 @@ import { MINERS, readContracts, readDependencies, readOutage, readObligations, r
 import { GRID_REGIONS, GRID_NAMES, statesIn, regionPlace, statePlace, OBSERVED_LOSS } from "./grid.js";
 import { placeOf } from "./places.js";
 import { stateOf } from "./cascade.js";
+import { COMPANIES, core, company, listed } from "./entities.js";
 import { termsFor, NOTHING_OWED } from "./terms.js";
 
 const DIR = path.join(process.cwd(), "public", "data", "cascades");
@@ -139,14 +140,56 @@ export function asksNoMiner({ target, contract } = {}) {
   return Boolean(targets().find((x) => x.id === target || plain(x.name) === plain(target))?.gridRegion);
 }
 
+export const STATE_CODES = ["NSW", "VIC", "QLD", "SA", "WA", "TAS", "NT", "ACT"];
+
+// Real organisations that people will type and ASX does not list.
+const UNLISTED = [
+  "Optus", "Vodafone", "NBN", "NBN Co", "Atlassian", "Canva", "Amazon", "AWS", "Google", "Apple", "Meta", "Microsoft", "Oracle", "Cloudflare", "CrowdStrike", "Okta", "Snowflake", "Akamai", "Fastly", "Cisco", "Fortinet",
+  "Shopify", "PayPal", "Stripe", "Visa", "Mastercard", "Zoom", "Slack", "GitHub", "Uber", "DoorDash", "Netflix", "Spotify", "Tesla", "Accenture", "Deloitte", "KPMG", "PwC", "EY", "Ticketmaster",
+  "Aldi", "Costco", "IKEA", "David Jones", "Toll", "Linfox", "DHL", "FedEx", "UPS", "StarTrack", "Bupa", "HCF", "Ausgrid", "Essential Energy", "Endeavour Energy", "Sydney Water", "Foxtel",
+  "Service NSW", "Services Australia", "Centrelink", "Medicare", "myGov", "Australian Taxation Office", "Reserve Bank of Australia", "Transport for NSW",
+];
+// A first word that is also an ordinary one does not name a company on its own.
+const ORDINARY = new Set("air bank best big black blue clean cloud company data digital energy first food gold green health home life media metals money new one power red silver smart solar star super water white".split(" "));
+const REGISTERED = /[\s,]+(pty\.?\s*ltd|pty\.?\s*limited|limited|ltd|inc|llc|plc|gmbh)\.?$/i;
+const MASHED = /asdf|sdfg|dfgh|fghj|hjkl|qwer|zxcv|([a-z])\1\1\1|[bcdfghjklmnpqrstvwxz]{6}/i;
+
+/** Whether typed words name an organisation Cascade has reason to think is real. Asks nobody. */
+export function knownCompany(typed, cascades = loadCascades()) {
+  const text = String(typed || "").trim();
+  if (!/[a-z0-9]/i.test(text) || text.length > 80) return false;
+  if (/^[A-Z0-9]{3}$/.test(text) && company(text)) return true;
+  const c = core(text);
+  if (!c) return false;
+  if (listed(text) || COMPANIES.some((x) => x.core === c)) return true;
+  const starts = COMPANIES.filter((x) => x.core.startsWith(`${c} `));
+  if (starts.length === 1 && !ORDINARY.has(c)) return true;
+  const named = [...UNLISTED, ...cascades.flatMap((g) => g.nodes.filter((n) => n.kind === "organisation").map((n) => n.name))];
+  if (named.some((n) => core(n) === c || n.toLowerCase() === text.toLowerCase())) return true;
+  // A private business not on any list: its registered name, with the ending that says it is one.
+  const rest = text.replace(REGISTERED, "");
+  return rest !== text && !/^pty\.?$/i.test(rest) && /[a-z]{2}/i.test(rest) && /[aeiouy]/i.test(rest) && !MASHED.test(rest);
+}
+
+/** Why a simulation is refused before anybody is asked or anything is paid for, or null. */
+export function refusal({ target, states = [] } = {}) {
+  const wrong = (Array.isArray(states) ? states : []).filter((s) => !STATE_CODES.includes(String(s).toUpperCase()));
+  if (wrong.length) return `Unknown state code: ${wrong.map((s) => JSON.stringify(String(s).slice(0, 20))).join(", ")}. Use ${STATE_CODES.join(", ")}.`;
+  const cascades = loadCascades();
+  if (typeof target === "string" && (targets(cascades).some((x) => x.id === target || plain(x.name) === plain(target)) || knownCompany(target, cascades))) return null;
+  const said = String(target || "").trim().slice(0, 60);
+  return `${said ? `Cascade does not know a company called "${said}"` : "No company was named"}, so nothing was run or paid for. Type its name as ASX lists it, or a private company's registered name ending in Pty Ltd, or pick a target from GET /api/detonate.`;
+}
+
 export async function detonate({ target, durationHours = 168, scenario = "baseline", contract = "", states = [], backupHours = 0, env = process.env } = {}) {
   const horizon = HORIZON[durationHours];
   const sc = SCENARIOS[scenario];
   if (!horizon || !sc) throw Error("durationHours must be 24, 168 or 720 and scenario best, baseline or worst");
+  const why = refusal({ target, states });
+  if (why) throw Error(why);
   const cascades = loadCascades();
   const all = targets(cascades);
-  const t = all.find((x) => x.id === target || plain(x.name) === plain(target)) || (target ? { id: keyOf(target), name: String(target).slice(0, 80), kind: "organisation", custom: true } : null);
-  if (!t) throw Error("Unknown target");
+  const t = all.find((x) => x.id === target || plain(x.name) === plain(target)) || { id: keyOf(target), name: String(target).trim().slice(0, 80), kind: "organisation", custom: true };
   const lags = referenceLags(cascades);
   // The three scenarios read the same miner answers, each asked once.
   const answers = new Map();

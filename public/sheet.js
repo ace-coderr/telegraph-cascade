@@ -5,9 +5,12 @@ const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function createSheet(sheet, handle, { onSnap = () => {} } = {}) {
   const mq = matchMedia("(max-width: 899px)");
+  // On Simulate the smallest size still shows the what-if heading and its three cases whole, above the footer
+  // (found by Kelly).
+  const tall = () => sheet.closest("[data-route]")?.dataset.route === "detonate";
   const snaps = () => {
     const h = innerHeight;
-    return { peek: Math.min(300, h * 0.44), half: h * 0.62, full: h - 56 };
+    return { peek: tall() ? Math.min(372, h * 0.56) : Math.min(300, h * 0.44), half: h * 0.62, full: h - 56 };
   };
   let current = "peek",
     height = 0,
@@ -66,7 +69,8 @@ export function createSheet(sheet, handle, { onSnap = () => {} } = {}) {
     const moved = Math.abs(start.h - height) > 6;
     start = null;
     const s = snaps();
-    if (!moved) return settle(current === "peek" ? "half" : current === "half" ? "full" : "half");
+    // Taps go round: smallest, half, full and back to the smallest.
+    if (!moved) return settle(current === "peek" ? "half" : current === "half" ? "full" : "peek");
     const projected = height + velocity * 0.18;
     const name = Object.entries(s).sort((a, b) => Math.abs(a[1] - projected) - Math.abs(b[1] - projected))[0][0];
     settle(name, velocity);
@@ -88,6 +92,8 @@ export function createSheet(sheet, handle, { onSnap = () => {} } = {}) {
   sync();
   return {
     open: (name = "half") => mq.matches && settle(name),
+    // The page changed, so the size it is at may have another height here.
+    refit: () => mq.matches && !start && Math.round(snaps()[current]) !== Math.round(height) && settle(current),
     get snap() {
       return current;
     },

@@ -75,6 +75,15 @@ export async function index() {
   };
 }
 
+/** Why an as_of date is refused, or null: it has to be a real day that has begun in Australia. */
+export function badDate(asOf, now = new Date()) {
+  const s = String(asOf);
+  const time = DATE.test(s) ? Date.parse(`${s}T00:00:00Z`) : NaN;
+  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== s) return "as_of must be a real date, written YYYY-MM-DD";
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(now);
+  return s > today ? `as_of cannot be in the future: today is ${today} in Sydney` : null;
+}
+
 export async function getCascade(id, { asOf = null, at = null } = {}) {
   const g = at ? await version(id, at) : await latest(id);
   if (!g) return null;
@@ -94,15 +103,17 @@ export default async function handler(req, res) {
     if (url.searchParams.has("live")) return stream(req, res, id);
     if (url.searchParams.has("history")) return shared(res, { ok: true, id, history: await sharedHistory(id) });
     const asOf = url.searchParams.get("as_of");
-    if (asOf && !DATE.test(asOf)) return send(res, { ok: false, error: "as_of must be YYYY-MM-DD" }, 400);
+    const wrong = asOf ? badDate(asOf) : null;
+    if (wrong) return send(res, { ok: false, error: wrong }, 400);
     const at = url.searchParams.get("version");
     const g = await getCascade(id, { asOf, at });
     if (!g) return send(res, { ok: false, error: "No cascade for this incident yet" }, 404);
     if (url.searchParams.has("queue")) return shared(res, { ok: true, id, guard: guardClaims(g), queue: consequenceQueue(g) });
     const trace = url.searchParams.get("trace");
     if (trace) {
-      const chain = pathTo(g, trace);
-      return send(res, { ok: true, id, node: g.nodes.find((n) => n.id === trace) || null, chain });
+      const node = g.nodes.find((n) => n.id === trace);
+      if (!node) return send(res, { ok: false, error: `Not found: this map has no "${trace.slice(0, 80)}". GET /api/cascade?id=${id} lists every node and its id.` }, 404);
+      return send(res, { ok: true, id, node, chain: pathTo(g, trace) });
     }
     return shared(res, { ok: true, ...g, stillUnknown: stillUnknown(g) });
   } catch (e) {

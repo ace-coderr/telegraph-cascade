@@ -892,3 +892,12 @@ button.company:hover {
     bottom: min(calc(var(--sheet-h) + 8px), calc(100dvh - 190px));
   }
 }
+
+/* On a phone the hop buttons are big enough for a thumb (found by onchaindc). */
+@media (max-width: 899px) {
+  .tool.depth-btn {
+    min-width: 44px;
+    height: 44px;
+    justify-content: center;
+  }
+}

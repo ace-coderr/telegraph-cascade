@@ -119,6 +119,12 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `public/next.js`, `public/app.js`, `tools/next.test.mjs` | A state capital was called the "closest place we can check", which is wrong for Margaret River (Bunbury is nearer). The card and the storm line now say the person's town can't be placed, or that they gave only a state, and that the capital was checked. |
 | `public/stage.js`, `public/layout.js`, `tools/e2e_verify.mjs`, `tools/land.test.mjs` | On a phone, names on the map could be drawn over each other: once the map is still, the less important of two is hidden. "Woolworths Group" had also lost its name to the buttons of a closed menu, which were counted as on the map. |
 | `public/next.js`, `public/app.js`, `public/styles.css`, `tools/next.test.mjs`, `tools/e2e_verify.mjs` | My situation opens with a short answer (idea by Chrysolite): what could stop you first, what's happening near you now, and one thing to do first. It uses only what the answer already holds and asks nobody anything new; what was not checked says so. The full answer is folded under it, one heading each |
+| `public/next.js`, `public/app.js`, `tools/next.test.mjs` | "What could stop you first" names the thing itself, in the AI service's words, with its group beside it, from the same item as "If it stopped". |
+| `api/cascade.js`, `api/mcp.js`, `tools/inputs.test.mjs` | An `as_of` that is not a real date, or is in the future, is refused in the API and in MCP, and a trace to something the map lacks says it was not found. Found by onchaindc. |
+| `api/_lib/detonate.js`, `api/detonate.js`, `api/mcp.js`, `tools/inputs.test.mjs` | Simulate refuses a wrong state code by name, and words that do not look like a real company, before anything is paid. A private company missing from the lists is typed with its "Pty Ltd". Found by onchaindc. |
+| `api/_lib/limits.js`, `tools/limits.test.mjs` | On Vercel a visitor is counted by the address Vercel sets, not by a header they can send. Found by onchaindc. |
+| `public/shell.css`, `public/app.js`, `tools/e2e_verify.mjs` | On a phone the hop buttons are 44px, and My situation says that all visitors share a daily total. Found by onchaindc. |
+| `public/sheet.js`, `public/app.js`, `tools/e2e_verify.mjs` | On a phone Simulate's smallest panel shows its what-if heading and cases whole, and tapping the grip comes back round to it. Found by Kelly. |
 
 ## New files
 

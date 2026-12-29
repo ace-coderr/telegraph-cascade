@@ -443,7 +443,10 @@ function regionsFor(g) {
 }
 function paint({ fit = true, reveal = true, redraw = false } = {}) {
   const g = current();
-  app.dataset.route = state.route;
+  if (app.dataset.route !== state.route) {
+    app.dataset.route = state.route;
+    sheet.refit();
+  }
   app.classList.toggle("doc-mode", ["calibration", "developers"].includes(state.route));
   stage.setLayer("money", state.route === "money");
   if (g) {
@@ -1528,7 +1531,7 @@ function footprintForm() {
 }
 
 // ---------- your own situation ----------
-const PRIVACY = `Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to ${VISITOR_SITUATIONS} times a day.`;
+const PRIVACY = `Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to ${VISITOR_SITUATIONS} times a day. All visitors share a daily total, so it can run out.`;
 const EXAMPLES = [
   "I sell strawberries at a roadside stand in Western Australia",
   "I run a hair salon in Adelaide and most people pay by card",
@@ -1856,7 +1859,8 @@ function shortAnswer(r) {
       "What could stop you first",
       ...(x
         ? [
-            el("p", "short-main", x.label),
+            // The thing as the AI named it, with its group small beside it.
+            x.what ? el("p", "short-main", span("short-what", x.what), " ", el("small", "muted short-group", x.label)) : el("p", "short-main", x.label),
             x.loss ? el("p", "", span("muted", "If it stopped: "), `${x.loss}.`) : null,
             el("small", "muted", `Suggested by AI, not checked.${x.why ? ` ${x.why}` : ""}`),
           ]

@@ -17,7 +17,8 @@ test("Each AEMO region is a target and is labelled a simulation", async () => {
 });
 
 test("Without states no dependant is drawn, and other organisations stay unknown", async () => {
-  for (const states of [[], ["VIC", "WA"], ["nonsense"]]) {
+  await assert.rejects(run({ states: ["nonsense"] }), /Unknown state code: "nonsense"/);
+  for (const states of [[], ["VIC", "WA"]]) {
     const r = await run({ states, scenario: "worst" });
     assert.equal(r.nodes.length, 1);
     assert.equal(r.stats.exposed, 0);

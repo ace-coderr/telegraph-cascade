@@ -9,10 +9,10 @@ import { input } from "./_lib/io.js";
 import { runCascadeInvestigation, MINER_ROUTES } from "./investigate.js";
 import { budgeted, runEstimate, whyNot, withBudget, COST, WRITES } from "./_lib/budget.js";
 import { takeRun } from "./_lib/limits.js";
-import { index, getCascade } from "./cascade.js";
+import { index, getCascade, badDate } from "./cascade.js";
 import { history, save, candidates } from "./_lib/store.js";
 import { investigate, seedFor, incidentById } from "./_lib/cascade.js";
-import { detonate, asksNoMiner, targets, SCENARIOS } from "./_lib/detonate.js";
+import { detonate, refusal, asksNoMiner, targets, SCENARIOS } from "./_lib/detonate.js";
 import { addConditions } from "./_lib/conditions.js";
 import { footprint } from "./_lib/footprint.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
@@ -111,7 +111,9 @@ const error = (res, id, code, message) => reply(res, { jsonrpc: "2.0", id, error
 
 async function call(name, a, req) {
   const g = async () => {
-    const c = await getCascade(a.incidentId, { asOf: /^\d{4}-\d{2}-\d{2}$/.test(a.as_of || "") ? a.as_of : null });
+    const wrong = a.as_of ? badDate(a.as_of) : null;
+    if (wrong) throw Object.assign(Error(wrong), { code: -32602 });
+    const c = await getCascade(a.incidentId, { asOf: a.as_of || null });
     if (!c) throw Object.assign(Error("Unknown incidentId or no cascade yet"), { code: -32602 });
     return c;
   };
@@ -126,7 +128,9 @@ async function call(name, a, req) {
     }
     case "cascade_trace": {
       const c = await g();
-      return { node: c.nodes.find((n) => n.id === a.nodeId) || null, chain: pathTo(c, a.nodeId) };
+      const node = c.nodes.find((n) => n.id === a.nodeId);
+      if (!node) throw Object.assign(Error(`Not found: this map has no "${String(a.nodeId).slice(0, 80)}". cascade_get_cascade lists every node and its id.`), { code: -32602 });
+      return { node, chain: pathTo(c, a.nodeId) };
     }
     case "cascade_history":
       return { history: await history(a.incidentId), note: "Each version lists at most 12 new findings. The whole map of a version is at /api/cascade?id=<incidentId>&version=<version>." };
@@ -147,6 +151,8 @@ async function call(name, a, req) {
       return { ...summary(graph), change: saved.change };
     }
     case "cascade_detonate": {
+      const why = refusal({ target: a.target, states: a.states || [] });
+      if (why) throw Object.assign(Error(why), { code: -32602 });
       const run = () => detonate({ target: a.target, durationHours: a.durationHours || 168, scenario: a.scenario || "baseline", contract: a.contract || "", states: a.states || [], backupHours: a.backupHours || 0 });
       if (asksNoMiner(a)) return addConditions(await run(), process.env, MCP);
       const result = await budgeted(COST.detonate, run, process.env, MCP);

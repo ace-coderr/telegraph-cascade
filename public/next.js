@@ -135,15 +135,17 @@ export function howSoon(words) {
 /** What could stop them first: the thing the AI services say bites soonest, or else the top step below. And the step for it. */
 export function inShort(result) {
   const top = nextSteps(result)[0];
-  const said = result.needs.flatMap((need) => need.said.map((s) => ({ need, loss: s.ifLost || "", soon: howSoon(s.ifLost) })));
+  const said = result.needs.flatMap((need) => need.said.map((s) => ({ need, what: s.what || "", loss: s.ifLost || "", soon: howSoon(s.ifLost) })));
   const soonest = Math.min(Infinity, ...said.map((x) => x.soon));
   const same = said.filter((x) => x.soon === soonest);
   const pick = soonest < Infinity ? same.find((x) => x.need.agreed) || same[0] : null;
   const need = pick?.need || result.needs.find((n) => n.kind === top?.kind) || result.needs[0];
   if (!need) return null;
-  const loss = pick?.loss || need.said.map((s) => s.ifLost).find(Boolean) || "";
+  // The thing named and the "If it stopped" words are read from the one item, so the two always match.
+  const item = pick || said.find((x) => x.need === need && x.loss);
+  const loss = item?.loss || "";
   const why = pick ? "It says you would feel this one soonest." : top?.why || "";
-  return { kind: need.kind, label: need.label, loss: loss.replace(/[.\s]+$/, ""), why, do: DO[need.kind] || null };
+  return { kind: need.kind, label: need.label, what: item?.what || "", loss: loss.replace(/[.\s]+$/, ""), why, do: DO[need.kind] || null };
 }
 /**
  * What is known near them, in a line or two: the storm reading and the power notices already on the page. What was not

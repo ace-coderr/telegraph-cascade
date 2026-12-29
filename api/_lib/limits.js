@@ -17,9 +17,11 @@ const memory = new Map();
 const refusals = new Map();
 
 // Only a salted hash of the address is kept, and only for the day.
+// On Vercel, x-vercel-forwarded-for is the address Vercel saw, written by Vercel over anything a visitor sends
+// (vercel.com/docs/headers/request-headers), so it comes first. The others are for running elsewhere.
 export function visitorOf(req, day, env) {
   const h = req?.headers || {};
-  const address = String(h["x-real-ip"] || h["x-forwarded-for"] || req?.socket?.remoteAddress || "unknown").split(",")[0].trim();
+  const address = String(h["x-vercel-forwarded-for"] || h["x-real-ip"] || h["x-forwarded-for"] || req?.socket?.remoteAddress || "unknown").split(",")[0].trim();
   return createHash("sha256").update(`${day}|${env.CRON_SECRET || "cascade"}|${address}`).digest("hex").slice(0, 16);
 }
 

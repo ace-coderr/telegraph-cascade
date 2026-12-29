@@ -72,3 +72,11 @@ test("Visits read storage a few times, not once per map per visit", async () => 
   for (let i = 0; i < 50; i++) await latest("au-test-limits");
   assert.equal(ops.get + ops.cachedGet, 0, "the instance that saved a map already holds it");
 });
+
+test("the address Vercel sets is the one counted, whatever else a visitor sends (found by onchaindc)", async () => {
+  const { visitorOf } = await import("../api/_lib/limits.js");
+  const of = (headers) => visitorOf({ headers }, "2026-12-29", { VERCEL: "1" });
+  const real = { "x-vercel-forwarded-for": "198.51.100.7" };
+  for (const spoof of ["203.0.113.1", "203.0.113.2"]) assert.equal(of({ ...real, "x-real-ip": spoof, "x-forwarded-for": spoof }), of(real), "a sent header changes nothing");
+  assert.notEqual(of({ "x-vercel-forwarded-for": "198.51.100.8" }), of(real));
+});

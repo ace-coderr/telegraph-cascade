@@ -1611,6 +1611,13 @@ pre {
   font-size: 18px;
   font-weight: 650;
 }
+.short-what::first-letter {
+  text-transform: uppercase;
+}
+.short-group {
+  font-size: 12px;
+  font-weight: 400;
+}
 .short-near,
 .short-do {
   display: grid;

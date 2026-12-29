@@ -762,7 +762,7 @@ try {
     assert.equal(await page.getByLabel("What you do").inputValue(), await examples.nth(1).textContent());
     assert.equal(sent.length, 1, "an example asks nothing by itself");
     const form = await page.locator(".panel.left").innerText();
-    assert.match(form, /two outside AI services, so leave out names and anything private\. It's free for you, up to 6 times a day\./);
+    assert.match(form, /two outside AI services, so leave out names and anything private\. It's free for you, up to 6 times a day\. All visitors share a daily total, so it can run out\./);
     assert.doesNotMatch(form, /miners|#6763|DNS|test USDC/i);
     // A power cut with no sites chosen says what to do.
     await page.goto(`${base}/detonate`, { waitUntil: "domcontentloaded" });
@@ -943,6 +943,40 @@ try {
     const name = await amazon.locator((await amazon.evaluate((n) => n.classList.contains("label-off"))) ? "circle" : ".label").first().boundingBox();
     await page.touchscreen.tap(name.x + name.width / 2, name.y + name.height / 2);
     await page.locator("#right").getByRole("heading", { name: "Amazon", exact: true }).waitFor({ timeout: 10000 });
+    await ctx.close();
+  }
+  // On a phone, Simulate's smallest panel shows its what-if heading and cases whole (Kelly), tapping the grip goes
+  // back round to it (Kelly), and the hop buttons are big enough to tap (onchaindc).
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
+    const page = await ctx.newPage();
+    await page.goto(`${base}/detonate?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+    const cases = page.locator("#scroll").getByRole("button", { name: "Baseline" }).first();
+    await cases.waitFor({ timeout: 30000 });
+    await page.waitForTimeout(800);
+    const snap = () => page.locator("#sheet").getAttribute("data-snap");
+    const hidden = () => page.evaluate(() => {
+      const shown = document.querySelector("#scroll").getBoundingClientRect().bottom;
+      const title = [...document.querySelectorAll("#scroll .sec-title, #scroll h2, #scroll h3")].find((e) => /goes on$/.test(e.textContent.trim()));
+      const cases = [...document.querySelectorAll("#scroll .segment button")].filter((e) => /case$|^Baseline$/.test(e.textContent.trim())).slice(0, 3);
+      if (!title || cases.length !== 3) return ["not found"];
+      return [title, ...cases].filter((e) => e.getBoundingClientRect().bottom > shown + 0.5).map((e) => e.textContent.trim());
+    });
+    assert.equal(await snap(), "peek");
+    assert.deepEqual(await hidden(), [], "the heading and the three cases are whole above the footer");
+    const seen = [];
+    for (let i = 0; i < 3; i++) {
+      const grip = await page.getByRole("button", { name: "Resize panel" }).boundingBox();
+      await page.touchscreen.tap(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.waitForTimeout(400);
+      seen.push(await snap());
+    }
+    assert.deepEqual(seen, ["half", "full", "peek"]);
+    await page.getByText("Map options").tap();
+    for (const b of await page.locator(".depth-btn").all()) {
+      const { width, height } = await b.boundingBox();
+      assert.ok(width >= 44 && height >= 44, `a hop button is ${width} by ${height}`);
+    }
     await ctx.close();
   }
   // A day the list of notices could not be read is said on the pages it could leave short.

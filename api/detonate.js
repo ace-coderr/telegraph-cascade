@@ -5,7 +5,7 @@
 // POST /api/detonate                 { target, durationHours: 24|168|720, scenario: best|baseline|worst, contract?, states?: [], backupHours? }
 // states and backupHours apply to power grid targets: where you operate, and how long your backup power lasts.
 import { withDeadline } from "./_lib/telegraph.js";
-import { detonate, asksNoMiner, targets, referenceLags, SCENARIOS, ruleFor } from "./_lib/detonate.js";
+import { detonate, refusal, asksNoMiner, targets, referenceLags, SCENARIOS, ruleFor } from "./_lib/detonate.js";
 import { input, send } from "./_lib/io.js";
 import { covered, recovery } from "./_lib/recovery.js";
 import { COST, withBudget } from "./_lib/budget.js";
@@ -47,6 +47,9 @@ async function handle(req, res) {
     return send(res, { ok: false, error: "durationHours must be 24, 168 or 720; scenario best, baseline or worst" }, 400);
   if (!Array.isArray(states) || states.length > 8 || states.some((s) => typeof s !== "string") || !(Number(backupHours) >= 0 && Number(backupHours) <= 720))
     return send(res, { ok: false, error: "states must be a list of at most 8 state codes; backupHours a number from 0 to 720" }, 400);
+  // Said before the day's budget is touched, so a refused request costs nothing and uses no run.
+  const why = refusal({ target, states });
+  if (why) return send(res, { ok: false, error: why }, 400);
   try {
     const run = () => detonate({ target, durationHours: Number(durationHours), scenario, contract: String(contract || "").slice(0, 2000), states, backupHours: Number(backupHours) });
     const done = asksNoMiner({ target, contract }) ? { ran: true, value: await run() } : await withBudget(COST.detonate, run);
