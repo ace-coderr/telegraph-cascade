@@ -238,3 +238,16 @@ export function arcPoint(a, b, seed = 0, bend = 0.18, t = 0.5) {
   return { x, y, angle: (Math.atan2(ty, tx) * 180) / Math.PI };
 }
 export { hash };
+
+/** Which names to hide so none is drawn over another. `boxes` are what is on screen, the most important first: a name
+ *  that runs into one already kept is hidden. Touching by a pixel or two is not running into it. */
+export function crowded(boxes) {
+  const kept = [];
+  const hide = [];
+  boxes.forEach((a, i) => {
+    const hit = kept.some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3);
+    if (hit) hide.push(i);
+    else kept.push(a);
+  });
+  return hide;
+}

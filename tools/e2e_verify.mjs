@@ -764,6 +764,21 @@ try {
     assert.deepEqual(errors, [], `first visit ${w}: ${errors.join("; ")}`);
     await ctx.close();
   }
+  // Sources on a phone with the panel at half height: once the map is still, no name is drawn over another.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.goto(`${base}/providers?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+    await settle(page);
+    await page.locator(".sheet-grip").press("ArrowUp");
+    await page.waitForFunction(() => document.querySelector("#sheet").dataset.snap === "half");
+    await page.waitForTimeout(2500);
+    const names = await page.evaluate(() => [...document.querySelectorAll(".stage .node:not(.label-off):not(.leaving) .label")].map((l) => ({ text: l.textContent, ...l.getBoundingClientRect().toJSON() })));
+    const over = names.flatMap((a, i) => names.slice(i + 1).filter((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3).map((b) => `${a.text} over ${b.text}`));
+    assert.deepEqual(over, []);
+    assert.ok(names.some((n) => n.text === "Woolworths Group"), "the company the map is about is named");
+    await ctx.close();
+  }
   // On a phone the result is below the form. Waiting, failing and a single answer all have to be seen.
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

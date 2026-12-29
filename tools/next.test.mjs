@@ -2,7 +2,7 @@
 // What to watch and do next, for a person's own situation. Offline: both miners are stand-ins and nothing is paid.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextSteps, tell, follow, watchWords } from "../public/next.js";
+import { nextSteps, tell, follow, watchWords, capitalNote } from "../public/next.js";
 import { nearby, forget } from "../api/_lib/conditions.js";
 import { combine, readAnswer } from "../api/_lib/situation.js";
 import { loadCascades } from "../api/_lib/detonate.js";
@@ -55,7 +55,8 @@ test("a town they named is used, or else the capital, and it says which", async 
   assert.deepEqual(asked.sort(), ["Mount Gambier, SA", "SA1"]);
   const b = await nearby("SA", "a stand", {});
   assert.deepEqual([b.city, b.named], ["Adelaide", false]);
-  assert.match(watchWords(b).storm.text, /^Closest place we can check: Adelaide\. Storm risk there: low/);
+  assert.match(watchWords(b).storm.text, /^You gave a state, so Adelaide, its capital, was checked\. Storm risk there: low/);
+  assert.match(watchWords(b, "I run a bakery in Port Lincoln").storm.text, /^We can't place your exact town, so Adelaide, the state capital, was checked instead\. Storm risk there: low/);
   asked = [];
   await nearby("SA", "another shop", {});
   assert.deepEqual(asked, [], "the next person in the same place does not pay again");
@@ -99,4 +100,14 @@ test("the address answers for a state and refuses anything else", async () => {
   assert.equal((await get("/api/situation?near=sa"))[1].now.city, "Adelaide");
   assert.equal((await get("/api/situation?near=Texas"))[0], 400);
   assert.match((await get("/api/situation"))[1].usage, /POST/);
+});
+
+test("a capital that was checked is never called the closest place, and a town is told from a state", () => {
+  const town = "We can't place your exact town, so Perth, the state capital, was checked instead.";
+  const state = "You gave a state, so Perth, its capital, was checked.";
+  for (const words of ["I grow wine grapes in Margaret River", "i grow grapes in margaret river", "I fish near the Abrolhos. WA", "Broome, WA. I drive a tour bus"])
+    assert.equal(capitalNote("Perth", "WA", words), town, words);
+  for (const words of ["I sell strawberries at a roadside stand in Western Australia", "I am a nurse. WA", "I work in hospitals in WA", "My harvest is in December in regional WA", "i teach in schools in wa"])
+    assert.equal(capitalNote("Perth", "WA", words), state, words);
+  assert.equal(capitalNote("Darwin", "NT", "I drive trucks in the NT"), "You gave a territory, so Darwin, its capital, was checked.");
 });

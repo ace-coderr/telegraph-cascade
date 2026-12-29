@@ -4,7 +4,7 @@
 // directional flow, nodes encoded by order, status and scale, and pan, zoom and pinch on every device.
 import { coast, states } from "./data/coast.js";
 import { svg, el, icon } from "./ui.js";
-import { geoLayout, ringLayout, arc, arcPoint, hash, WORLD } from "./layout.js";
+import { geoLayout, ringLayout, arc, arcPoint, hash, WORLD, crowded } from "./layout.js";
 import { pathTo, conditional } from "./core.js";
 import { createMap } from "./map.js";
 import { placeFor } from "./places.js";
@@ -451,16 +451,20 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   // spot is hidden, lowest priority first. Hover or select shows any label.
   const REACH = 170;
   let declutterTimer = 0;
+  let settleTimer = 0;
   // The map's own buttons and notices are taken space: no name runs under them.
   function underButtons() {
     const c = canvas.getBoundingClientRect();
     return [...document.querySelectorAll("#map-ui .tool-group, #map-ui .legend, .beyond, .sim-banner")]
+      // Buttons inside a closed menu are not on the map, though the browser still gives them a box.
+      .filter((e) => !e.closest("details:not([open]) > :not(summary)"))
       .map((e) => e.getBoundingClientRect())
       .filter((r) => r.width && r.height)
       .map((r) => [r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top]);
   }
   function declutter() {
     clearTimeout(declutterTimer);
+    clearTimeout(settleTimer);
     declutterTimer = setTimeout(() => {
       if (!graph) return;
       pointBeyond();
@@ -541,8 +545,18 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         for (const [px, py] of line) boxes.push([sx + px - 1, sy + py - 1, sx + px + 1, sy + py + 1]);
         if (line.length) label.before(svg("line", { class: "tether", ...tether(dx, dy, w, h, rad).ends }));
       }
+      // Once the map has stopped moving: sizes are still easing when names are placed, and a font may arrive late.
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        const shown = items.filter((x) => x.e.isConnected && !x.e.classList.contains("label-off") && x.e.querySelector(".label"));
+        for (const i of crowded(shown.map((x) => x.e.querySelector(".label").getBoundingClientRect()))) {
+          shown[i].e.classList.add("label-off");
+          shown[i].e.querySelector(".tether")?.remove();
+        }
+      }, 700);
     }, 60);
   }
+  document.fonts?.ready.then(() => declutter());
   function pointBeyond() {
     const { r, s, ox, oy } = viewBoxSize();
     const inset = insets();

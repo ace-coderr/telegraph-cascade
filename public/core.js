@@ -468,3 +468,6 @@ export function spendingAmount(measure, quote, amount) {
   const value = Number(matches[0][1]) * (/^b/i.test(matches[0][2]) ? 1000 : 1);
   return Number.isFinite(value) ? { ...amount, low: value, high: value } : null;
 }
+
+/** The most times a day one visitor may have their own situation asked about. The server holds to it and the page says it. */
+export const VISITOR_SITUATIONS = 6;

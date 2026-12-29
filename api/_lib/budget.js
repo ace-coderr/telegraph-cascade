@@ -6,6 +6,7 @@
 //   CASCADE_MCP_DAILY_USD     default 0.25: the most of it that MCP may use
 //   CASCADE_JOB_RESERVE_USD   kept back from everything else until the daily job has run; 0 keeps none. Unset, it is
 //                             what the map whose turn it is may need, from 0.40 to three quarters of the limit
+import { VISITOR_SITUATIONS } from "../../public/core.js";
 import { config, transport, withAllowance, PRICE_USD } from "./telegraph.js";
 import { readState, updateShared } from "./blob.js";
 import { latest, turnOrder } from "./store.js";
@@ -13,8 +14,8 @@ import { INCIDENTS } from "./records.js";
 
 export const MAX_RESERVATIONS = 30;
 export const MCP_RESERVATIONS = 3;
-/** The most times a day one visitor may have their own situation asked about. A reused answer is not counted. */
-export const VISITOR_SITUATIONS = 6;
+// How many times a day one visitor may ask. A reused answer is not counted. The page reads the same number.
+export { VISITOR_SITUATIONS };
 /** Answers to follow-up questions that do not use up one of those, for each question a visitor asks about. */
 export const FOLLOW_UPS = 3;
 /** Runs a day that got no readable answer and so do not count against the visitor. After these they do, so nobody can

@@ -34,3 +34,13 @@ test("a company with no recorded place is never marked as placed", () => {
   }
   assert.ok(unknown > 0);
 });
+
+test("of two names drawn over each other, the less important one is hidden", async () => {
+  const { crowded } = await import("../public/layout.js");
+  const at = (left, top, width = 90) => ({ left, top, right: left + width, bottom: top + 17 });
+  // Most important first: Woolworths Group over its shareholders, and Coles over Endeavour Group.
+  assert.deepEqual(crowded([at(100, 100, 130), at(150, 106, 140), at(100, 200, 40), at(120, 203, 110)]), [1, 3]);
+  // Names that only touch both stay, and a hidden name does not hide a third.
+  assert.deepEqual(crowded([at(0, 0), at(0, 15), at(89, 0)]), []);
+  assert.deepEqual(crowded([at(0, 0), at(80, 0), at(160, 0)]), [1]);
+});

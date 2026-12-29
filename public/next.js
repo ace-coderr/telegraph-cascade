@@ -80,10 +80,32 @@ const perUnit = (mwh) => {
   const cents = Math.abs(mwh) / 10;
   return `${mwh < 0 ? "minus " : ""}${cents < 100 ? `${Number(cents.toFixed(1))} cents` : `A$${(cents / 100).toFixed(2)}`} per kilowatt hour (kWh)`;
 };
+// The words that name a whole state or the country, which is not a town.
+const WIDE = /\b(new south wales|western australia|south australia|australian capital territory|northern territory|victoria|queensland|tasmania|australia)\b/gi;
+const SHORT = /\b(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/g;
+// Said after "in" or "near" without naming a town.
+const NOT_TOWNS = new Set("a an the my our your their his her its this that these those one two some all most each every north south east west northern southern eastern western central far regional rural remote country outer inner town city area suburbs summer winter autumn spring january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday morning mornings evening evenings night nights person cash bulk it retail hospitality aged schools hospitals homes wa sa vic nsw qld tas act nt".split(" "));
+const isTown = (words) => words.toLowerCase().split(/\s+/).some((w) => !NOT_TOWNS.has(w));
+/** Whether the words name somewhere smaller than a state. It is asked only when that place is not one we can check. */
+export function namesATown(words) {
+  const text = String(words || "");
+  const t = text.replace(WIDE, ".").replace(SHORT, ".");
+  const after = [...t.matchAll(/\b(?:[Ii]n|[Nn]ear|[Oo]utside|[Aa]round|(?:am|I'm|[Ww]ork) from)\s+(?:the\s+)?([A-Z][a-z'-]+(?:\s+[A-Z][a-z'-]+)*)/g)];
+  // "Fremantle, WA"
+  const before = [...text.matchAll(/\b([A-Z][a-z'-]+(?:\s+[A-Z][a-z'-]+)*),\s*(?:NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/g)];
+  // Someone typing without capitals.
+  const plain = text === text.toLowerCase() ? [...t.matchAll(/\b(?:in|near|outside|around)\s+([a-z][a-z'-]+)/g)] : [];
+  return [...after, ...before, ...plain].some((m) => isTown(m[1]));
+}
+/** Why a capital was checked for someone whose town is not drawn: they named one we can't place, or only a state. */
+export function capitalNote(capital, state, words) {
+  const kind = state === "NT" || state === "ACT" ? "territory" : "state";
+  return namesATown(words) ? `We can't place your exact town, so ${capital}, the ${kind} capital, was checked instead.` : `You gave a ${kind}, so ${capital}, its capital, was checked.`;
+}
 /** What the live readings say, in words. `now` is the answer of /api/situation?near=. */
-export function watchWords(now) {
+export function watchWords(now, words = "") {
   if (!now) return { storm: null, price: null, note: "The storm risk could not be read just now, so it is unknown, not low." };
-  const where = now.named ? `Storm risk in ${now.city}` : `Closest place we can check: ${now.city}. Storm risk there`;
+  const where = now.named ? `Storm risk in ${now.city}` : `${capitalNote(now.city, now.state, words)} Storm risk there`;
   const { storm, price } = now;
   return {
     storm: storm

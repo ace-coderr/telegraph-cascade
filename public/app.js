@@ -11,11 +11,11 @@ import { createTide } from "./tide.js";
 import { STEPS, stepOf, inWords, head, nameOf, affectedHead, incidentOn, incidentsApart, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices } from "./steps.js";
 import { whatNext, providerComparison } from "./insight.js";
 import { find, examples } from "./find.js";
-import { nextSteps, tell, follow, watchWords } from "./next.js";
+import { nextSteps, tell, follow, watchWords, capitalNote } from "./next.js";
 import { ripplePanel, newRipple } from "./ripple-panel.js";
 import { rippleMap, aiName } from "./ripples.js";
 import { reportPanel } from "./report-panel.js";
-import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, companyNames, quoteCounts } from "./core.js";
+import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, companyNames, quoteCounts, VISITOR_SITUATIONS } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
 const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {}, ledger: [] }, mcpEvidence: { mcp_investigations: [] } };
@@ -1528,7 +1528,7 @@ function footprintForm() {
 }
 
 // ---------- your own situation ----------
-const PRIVACY = "Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to 6 times a day.";
+const PRIVACY = `Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to ${VISITOR_SITUATIONS} times a day.`;
 const EXAMPLES = [
   "I sell strawberries at a roadside stand in Western Australia",
   "I run a hair salon in Adelaide and most people pay by card",
@@ -1620,7 +1620,7 @@ function aboutForm() {
       el("p", "muted", "Two miners from different builders are asked the same question through Telegraph. Their answers come from general knowledge, with no source."),
       el("p", "muted", "If you add a website, public DNS and web services are also checked (#6763, #6769). The website is not sent to those two miners."),
       el("p", "muted", "If you name a carrier, host or supplier that is not in Cascade's saved maps, recent outage and cyber incident news is checked (#6762)."),
-      el("p", "muted", "Each run may cost this site up to 0.06 in test money, not real money (0.08 with a website). Answering a follow-up question does not use up one of your 3. The same question asked again within 3 hours gets the saved answer."),
+      el("p", "muted", `Each run may cost this site up to 0.06 in test money, not real money (0.08 with a website). Answering a follow-up question does not use up one of your ${VISITOR_SITUATIONS}. The same question asked again within 3 hours gets the saved answer.`),
     ),
   ];
 }
@@ -1740,7 +1740,7 @@ function aboutBrief() {
   const metaLine = [...r.answers.map((x) => x.a), ...(r.domain ? [r.domain] : [])];
   return div(
     "brief about",
-    div("brief-head", el("h2", "", "What you rely on, and who relies on you"), el("p", "about-words", r.about), r.place?.closest ? el("p", "muted", `Closest place we can check: ${r.place.closest}.`) : null, metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
+    div("brief-head", el("h2", "", "What you rely on, and who relies on you"), el("p", "about-words", r.about), r.place?.closest ? el("p", "muted", capitalNote(r.place.closest, r.states[0], ownWords(r))) : null, metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
     // With one answer there is nothing to compare it with, and the reader is told before the list, not after it.
     heard.length === 1 ? el("p", "notice", "Only one of the two AI services gave an answer that could be read, so nothing here has a second opinion.") : null,
     a.cases ? caseSection(r) : null,
@@ -1795,6 +1795,8 @@ function aboutBrief() {
   );
 }
 // ---------- what to watch and do next, for your own situation ----------
+/** Everything the person wrote: their words and their answers to the follow-up questions. */
+const ownWords = (r) => [r.about, ...(r.answers || []).map((x) => x.a)].join(". ");
 const nearbyNow = new Map();
 function watchCard(r) {
   const state = r.states[0];
@@ -1809,7 +1811,7 @@ function watchCard(r) {
       return null;
     }));
   nearbyNow.get(key).then((now) => {
-    const w = watchWords(now);
+    const w = watchWords(now, ownWords(r));
     body.replaceChildren(...[
       w.storm ? el("p", w.storm.act ? "notice" : "", w.storm.text, w.storm.act ? " Check the Bureau's warnings before you travel or open." : null) : null,
       w.price ? el("p", "", w.price.text, el("small", "muted", ` ${w.price.read}`)) : null,
