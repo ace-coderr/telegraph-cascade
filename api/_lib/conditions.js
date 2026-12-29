@@ -109,10 +109,21 @@ export async function addConditions(graph, env = process.env, options = {}, now 
 const TOWNS = { NSW: ["Sydney", "Newcastle", "Wollongong", "Dubbo"], VIC: ["Melbourne", "Geelong", "Ballarat", "Bendigo"], QLD: ["Brisbane", "Cairns", "Townsville", "Gold Coast", "Toowoomba"], WA: ["Perth", "Bunbury", "Albany", "Kalgoorlie"], SA: ["Adelaide", "Mount Gambier"], TAS: ["Hobart", "Launceston"], ACT: ["Canberra"], NT: ["Darwin", "Alice Springs"] };
 // Quincybob's approach, from pull request #27: the town is picked out of what a person wrote where their words already
 // are, so only the state and a town from this list ever go into a web address.
-/** The town from the list above that `text` names, or null. */
+/** How likely a place named in `text` is where the person is, lowest first. "In Cairns" comes before a bare "Cairns", and both
+ * before "from Brisbane", which is where their goods come from. A tie goes to the one written first. Infinity when it is not named. */
+export function nearness(text, name, flags = "gi") {
+  const at = [...String(text || "").matchAll(new RegExp(`\\b${name}\\b`, flags))].map((m) => {
+    const before = m.input.slice(0, m.index);
+    const how = /\b(?:from|to|via|through)\s+(?:the\s+)?$/i.test(before) ? 2 : /\b(?:in|at|near|around|outside)\s+(?:the\s+)?$/i.test(before) ? 0 : 1;
+    return how * 1e6 + m.index;
+  });
+  return Math.min(Infinity, ...at);
+}
+/** The town from the list above where `text` says the person is, or null. */
 export function townIn(state, text = "") {
   if (!Object.hasOwn(TOWNS, state)) return null;
-  return TOWNS[state].find((t) => new RegExp(`\\b${t}\\b`, "i").test(text)) || null;
+  const [best] = TOWNS[state].map((t) => ({ t, at: nearness(text, t) })).filter((x) => x.at < Infinity).sort((a, b) => a.at - b.at);
+  return best?.t || null;
 }
 /** The storm risk, and the grid price where there is one, for a person in `state` and, if they named one, `town`. */
 export async function nearby(state, town = "", env = process.env, options = {}, now = Date.now()) {

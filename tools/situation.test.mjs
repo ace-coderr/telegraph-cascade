@@ -290,6 +290,22 @@ test("only a town from the fixed list is taken from what a person wrote, so thei
   assert.equal((await withFetch(() => ({}), () => nearby("VIC", "Jane Citizen, 12 High Street", {}))).r.city, "Melbourne");
 });
 
+test("the storm risk, grid and pin are for where the person is, not where their goods come from", async () => {
+  const { townIn } = await import("../api/_lib/conditions.js");
+  for (const [text, state, town] of [
+    ["I run a small pharmacy in Cairns and my medicines come by road from Brisbane", "QLD", "Cairns"],
+    ["I run a cafe in Hobart and my coffee comes from Melbourne", "TAS", "Hobart"],
+    ["My flour comes from Melbourne and I run a bakery in Adelaide", "SA", "Adelaide"],
+    ["Perth cafe, beans from Sydney", "WA", "Perth"],
+    ["I drive from Geelong to Ballarat", "VIC", "Geelong"],
+    ["I sell strawberries in Western Australia", "WA", null],
+  ]) {
+    assert.equal(statesIn(text)[0], state, text);
+    assert.equal(townIn(state, text), town, text);
+  }
+  assert.deepEqual(statesIn("I act for people and sa on"), []);
+});
+
 test("the general model's text is read under either name it is declared by", async () => {
   const { readAnswer } = await import("../api/_lib/situation.js");
   const text = JSON.stringify({ needs: [need("power", "electricity")], serves: [] });
