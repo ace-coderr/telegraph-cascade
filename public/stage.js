@@ -14,6 +14,8 @@ const STATE_LABELS = { WA: [193, 322], NT: [411, 217], SA: [391, 398], QLD: [562
 const ease = (t) => 1 - Math.pow(1 - t, 3);
 const lerp = (a, b, t) => a + (b - a) * t;
 
+const STATE_NAMES = { WA: "Western Australia", NT: "the Northern Territory", SA: "South Australia", QLD: "Queensland", NSW: "New South Wales", VIC: "Victoria", TAS: "Tasmania", ACT: "the ACT" };
+const SOMEWHERE = / Somewhere in [^.]+\. No point is drawn\./;
 const NO_PLACE = " Location not known: drawn near the organisation that links it.";
 export function createStage(host, { onSelect = () => {}, onHover = () => {}, onBackground = () => {}, insets = () => ({ top: 0, right: 0, bottom: 0, left: 0 }) } = {}) {
   const root = el("div", "stage");
@@ -259,7 +261,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       tabindex: "0",
       role: "button",
       "data-id": n.id,
-      "aria-label": `${n.name}${country(n)}. ${n.kind}. ${n.depth === 0 ? "Origin" : n.standing === "possible" ? "Possible exposure" : n.depth != null ? `Order ${n.depth}` : "Infrastructure"}. ${n.status}.`,
+      "aria-label": `${n.name}${country(n)}. ${n.kind}. ${n.depth === 0 ? "Origin" : n.standing === "possible" ? "Possible exposure" : n.depth != null ? `${n.depth} ${n.depth === 1 ? "step" : "steps"} from the hack` : "Infrastructure"}. ${n.status}.`,
     });
     const glyph = svg("g", { class: "glyph" });
     const r = radius(n);
@@ -382,8 +384,13 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       e.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
       const lost = !pos.get(n.id).placed;
       e.classList.toggle("unplaced", lost);
-      const said = e.getAttribute("aria-label").replace(NO_PLACE, "");
-      e.setAttribute("aria-label", lost && n.kind !== "market" && n.kind !== "sector" ? said + NO_PLACE : said);
+      // Only the state is known: it is shaded and named, with no dot.
+      const area = pos.get(n.id).area;
+      e.classList.toggle("area", !!area);
+      const label = e.querySelector(".label");
+      if (label && (area || n.id === "you")) label.textContent = area && n.id === "you" ? `You: somewhere in ${STATE_NAMES[area]}` : n.name;
+      const said = e.getAttribute("aria-label").replace(NO_PLACE, "").replace(SOMEWHERE, "");
+      e.setAttribute("aria-label", said + (area ? ` Somewhere in ${STATE_NAMES[area]}. No point is drawn.` : lost && n.kind !== "market" && n.kind !== "sector" ? NO_PLACE : ""));
       e.classList.toggle("overseas", !!pos.get(n.id).overseas);
       nodeEls.set(n.id, e);
     }
@@ -392,7 +399,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     const prevLinks = linkEls;
     linkEls = new Map();
     for (const l of g.links) {
-      if (!pos.has(l.from) || !pos.has(l.to)) continue;
+      if (!pos.has(l.from) || !pos.has(l.to) || pos.get(l.from).area || pos.get(l.to).area) continue;
       let e = prevLinks.get(l.id);
       if (!e || redraw || e.dataset.status !== l.status || e.dataset.standing !== (l.standing || "") || firstDraw) {
         const fresh = drawLink(l, depthOf);
@@ -444,6 +451,14 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   // spot is hidden, lowest priority first. Hover or select shows any label.
   const REACH = 170;
   let declutterTimer = 0;
+  // The map's own buttons and notices are taken space: no name runs under them.
+  function underButtons() {
+    const c = canvas.getBoundingClientRect();
+    return [...document.querySelectorAll("#map-ui .tool-group, #map-ui .legend, .beyond, .sim-banner")]
+      .map((e) => e.getBoundingClientRect())
+      .filter((r) => r.width && r.height)
+      .map((r) => [r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top]);
+  }
   function declutter() {
     clearTimeout(declutterTimer);
     declutterTimer = setTimeout(() => {
@@ -461,7 +476,15 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         (["confirmed", "stated"].includes(n.status) ? 90 : n.status === "estimated" ? 50 : 0) +
         (n.kind === "organisation" ? 30 : n.kind === "sector" ? 25 : 0) -
         (n.depth ?? 5) * 8;
-      const items = [...nodeEls].map(([id, e]) => ({ id, e, n: byId.get(id) })).filter((x) => x.n);
+      const all = [...nodeEls].map(([id, e]) => ({ id, e, n: byId.get(id) })).filter((x) => x.n);
+      for (const { id, e } of all.filter((x) => pos.get(x.id)?.area)) {
+        const label = e.querySelector(".label");
+        e.querySelector(".tether")?.remove();
+        e.classList.remove("label-off");
+        label?.setAttribute("x", "0");
+        label?.setAttribute("y", "4");
+      }
+      const items = all.filter((x) => !pos.get(x.id)?.area);
       items.sort((a, b) => prio(b.n, b.e) - prio(a.n, a.e));
       if (layers.names) return nameAll(items.filter((x) => pos.get(x.id) && x.e.querySelector(".label")));
       const { r: frame } = viewBoxSize();
@@ -476,6 +499,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         const [x, y] = at(id);
         return [x - radius(n), y - radius(n), x + radius(n), y + radius(n)];
       });
+      boxes.push(...underButtons());
       const clear = (c) => !boxes.some((b) => b[0] < c[2] && b[2] > c[0] && b[1] < c[3] && b[3] > c[1]);
       const centre = at(graph.nodes.find((n) => n.depth === 0)?.id) || [(left + right) / 2, (top + bottom) / 2];
       for (const { id, e, n } of items) {
@@ -557,6 +581,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       const [x, y] = at(id);
       return [x - radius(n), y - radius(n), x + radius(n), y + radius(n)];
     });
+    taken.push(...underButtons());
     for (const { id, e, n } of items) {
       const label = e.querySelector(".label");
       e.querySelector(".tether")?.remove();

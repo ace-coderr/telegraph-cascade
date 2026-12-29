@@ -8,7 +8,7 @@ import { receiptSummary, receiptIntentNote } from "./answers.js";
 
 export const badge = (status, text) => span(`badge st-${status}`, text || STATUS[status]?.label || status);
 export const chip = (text, cls = "") => span(`chip ${cls}`, text);
-const order = (d) => (d === 0 ? "Origin" : d == null ? "Infrastructure" : `${["", "1st", "2nd", "3rd"][d] || d + "th"}-order consequence`);
+const order = (d) => (d === 0 ? "Origin" : d == null ? "Infrastructure" : d === 1 ? "1 step from the hack" : `${d} steps from the hack`);
 const host = (u) => {
   try {
     return new URL(u).hostname.replace(/^www\./, "");

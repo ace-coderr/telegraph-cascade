@@ -55,7 +55,7 @@ test("a town they named is used, or else the capital, and it says which", async 
   assert.deepEqual(asked.sort(), ["Mount Gambier, SA", "SA1"]);
   const b = await nearby("SA", "a stand", {});
   assert.deepEqual([b.city, b.named], ["Adelaide", false]);
-  assert.match(watchWords(b).storm.text, /^Storm risk in Adelaide, the capital of your state or territory: low/);
+  assert.match(watchWords(b).storm.text, /^Closest place we can check: Adelaide\. Storm risk there: low/);
   asked = [];
   await nearby("SA", "another shop", {});
   assert.deepEqual(asked, [], "the next person in the same place does not pay again");

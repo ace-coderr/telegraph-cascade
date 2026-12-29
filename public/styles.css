@@ -341,6 +341,17 @@ svg.icon {
   stroke: color-mix(in srgb, var(--simulated) 70%, transparent);
   stroke-dasharray: none;
 }
+.state.yours {
+  fill: rgb(126 224 255 / 0.22);
+  stroke-width: 1.8;
+  stroke: rgb(126 224 255 / 0.85);
+  stroke-dasharray: none;
+}
+.node.area .dot,
+.node.area .ring,
+.node.area .no-place {
+  display: none;
+}
 .grid-inputs {
   display: grid;
   gap: inherit;

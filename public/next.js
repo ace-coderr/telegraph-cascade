@@ -83,11 +83,11 @@ const perUnit = (mwh) => {
 /** What the live readings say, in words. `now` is the answer of /api/situation?near=. */
 export function watchWords(now) {
   if (!now) return { storm: null, price: null, note: "The storm risk could not be read just now, so it is unknown, not low." };
-  const where = now.named ? now.city : `${now.city}, the capital of your state or territory`;
+  const where = now.named ? `Storm risk in ${now.city}` : `Closest place we can check: ${now.city}. Storm risk there`;
   const { storm, price } = now;
   return {
     storm: storm
-      ? { level: storm.level, act: storm.level === "HIGH" || storm.level === "SEVERE", text: `Storm risk in ${where}: ${storm.level.toLowerCase()}, with gusts up to ${storm.gustKmh} km/h${storm.estimated ? " (estimated)" : ""}, for the ${now.hours} hours from ${clock(storm.readAt, now.state)}.`, readAt: storm.readAt }
+      ? { level: storm.level, act: storm.level === "HIGH" || storm.level === "SEVERE", text: `${where}: ${storm.level.toLowerCase()}, with gusts up to ${storm.gustKmh} km/h${storm.estimated ? " (estimated)" : ""}, for the ${now.hours} hours from ${clock(storm.readAt, now.state)}.`, readAt: storm.readAt }
       : null,
     price: price ? { text: `Wholesale electricity in ${now.region}: about ${perUnit(price.audPerMwh)}. This is what power companies pay, not your bill.`, read: `Read at ${clock(price.readAt, now.state)}.` } : null,
     note: storm ? null : now.limited ? "Storm risk was not checked, because today's paid calls are used up. It is unknown, not low." : "No usable answer on storm risk, so it is unknown, not low.",

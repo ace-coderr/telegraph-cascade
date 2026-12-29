@@ -32,20 +32,36 @@ export function parentsOf(graph) {
   return parent;
 }
 
+// Where a state's name is written for someone of whom only the state is known. It is a label over the shaded state,
+// never a dot: nothing says where in the state they are.
+const AREA = { WA: [193, 348], NT: [411, 243], SA: [391, 424], QLD: [562, 277], NSW: [517, 472], VIC: [522, 527], TAS: [549, 655], ACT: [633, 509] };
+
 export function geoLayout(graph, { showProviders = false, exposure = null } = {}) {
   const pos = new Map();
   const origin = graph.nodes.find((n) => n.depth === 0);
   const parent = parentsOf(graph);
   const orbiting = [];
+  const areas = [];
+  const docked = [];
   for (const n of graph.nodes) {
     const p = placeFor(n);
+    if (n.depth !== 0 && p?.lat == null && AREA[p?.area]) {
+      areas.push([n.id, p.area]);
+      continue;
+    }
     const overseas = p?.lat != null && p.country !== "Australia";
     if (n.depth === 0) {
       pos.set(n.id, { xy: p?.lat != null ? onMap(p) : [...CENTER], placed: p?.lat != null, overseas });
       continue;
     }
     if (n.kind === "provider" && !showProviders) continue;
+    // Location not known: listed beside the map instead.
+    if (n.offMap) continue;
     if (!shown(n, exposure)) continue;
+    if ((n.tenant || n.stevedore) && p?.lat != null) {
+      docked.push([n.id, onMap(p)]);
+      continue;
+    }
     // For demand that may move between shops, the Australian operation matters, not a head office overseas. Its
     // location is not recorded, so those stay beside the origin.
     const local = overseas && (n.tags || []).includes("possible beneficiary");
@@ -67,7 +83,26 @@ export function geoLayout(graph, { showProviders = false, exposure = null } = {}
     pos.set(n.id, { xy: besideOnLand(base.xy, a, r, pos), placed: false, orbit: anchor });
   }
   relax(pos, graph);
+  fanInland(pos, docked);
+  // Added last: a state's name is not pushed about like a company.
+  for (const [id, area] of areas) pos.set(id, { xy: [...AREA[area]], placed: true, area });
   return pos;
+}
+
+// Many tenants of one port share its point. Pushed apart freely, some went over Bass Strait to Tasmania, so they are
+// fanned out on the inland side, each with a line back to the port. The port is on a south coast.
+function fanInland(pos, docked) {
+  let at = 0;
+  for (let ring = 0; at < docked.length; ring++) {
+    const r = 42 + 30 * ring;
+    const room = Math.floor((Math.PI * r) / 29);
+    const row = docked.slice(at, at + room);
+    row.forEach(([id, [x, y]], i) => {
+      const a = Math.PI + ((i + 0.5) * Math.PI) / row.length;
+      pos.set(id, { xy: ashore([x + r * Math.cos(a), y + r * Math.sin(a)]), placed: true, home: [x, y] });
+    });
+    at += row.length;
+  }
 }
 
 // The first free spot on land going round the anchor, then a little further out.

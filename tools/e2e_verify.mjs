@@ -770,19 +770,18 @@ try {
     const page = await ctx.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    let next, release;
+    let next, held;
+    // Each answer waits until the journey lets it go. Letting it go before the request has arrived works too.
     const reply = (kind) => {
       next = kind;
-      const held = new Promise((r) => (release = r));
-      return () => release(held);
+      let open;
+      held = new Promise((r) => (open = r));
+      return () => open();
     };
     await page.route("**/api/situation", async (r) => {
-      const kind = next;
+      const kind = next, wait = held;
       const body = r.request().postDataJSON();
-      await new Promise((done) => {
-        const go = release;
-        release = () => (go?.(), done());
-      });
+      await wait;
       if (kind === "offline") return r.abort();
       if (kind === "failed") return r.fulfill({ status: 502, json: { ok: false } });
       if (kind === "unclear") return r.fulfill({ status: 422, json: { ok: false, limited: "Cascade could not tell what you do from those words." } });
@@ -860,9 +859,11 @@ try {
     send();
     await page.waitForSelector(".brief.about");
     // Simulate: the contract box is folded away, an example fills in the choices, and the wait and failure are seen.
+    let release;
+    const simulated = new Promise((done) => (release = done));
     await page.route("**/api/detonate", async (r) => {
       if (r.request().method() !== "POST") return r.continue();
-      await new Promise((done) => (release = done));
+      await simulated;
       await r.fulfill({ status: 502, json: { ok: false } });
     });
     await page.goto(`${base}/detonate`, { waitUntil: "domcontentloaded" });
@@ -965,7 +966,7 @@ try {
     const you = page.locator('.stage .node[data-id="you"]:not(.leaving)');
     await you.waitFor({ state: "attached", timeout: 45000 });
     assert.match(await you.getAttribute("aria-label"), /Possible exposure/);
-    assert.doesNotMatch(await you.getAttribute("aria-label"), /Order \d/);
+    assert.doesNotMatch(await you.getAttribute("aria-label"), /from the hack/);
     await ctx.close();
   }
   // Every incident's own pages, and coming to My situation from one of them.

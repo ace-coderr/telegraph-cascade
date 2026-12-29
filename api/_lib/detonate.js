@@ -219,8 +219,14 @@ async function simulate(scenario, { t, horizon, cascades, lags, durationHours, c
   const origin = graph.nodes[0];
   if (t.gridRegion) origin.place = regionPlace(t.gridRegion);
   if (t.region === "ap-southeast-2") origin.place = { city: "Sydney", country: "Australia", lat: -33.8688, lon: 151.2093, region: "NSW", basis: "AWS names ap-southeast-2 Asia Pacific (Sydney)" };
-  if (t.id === "infra:port-of-melbourne" && !origin.place) {
-    origin.place = { city: "Melbourne", country: "Australia", lat: -37.8328, lon: 144.9183, region: "VIC", basis: "Port of Melbourne (AUMEL)" };
+  if (t.id === "infra:port-of-melbourne") {
+    origin.place ||= { city: "Melbourne", country: "Australia", lat: -37.8328, lon: 144.9183, region: "VIC", basis: "Port of Melbourne (AUMEL)" };
+    for (const n of graph.nodes.slice(1)) {
+      // Where a source puts it at the port, it is drawn there. With no place at all it is listed beside the map, not
+      // scattered round the port, which put tenants in Bass Strait and Tasmania.
+      if (n.tenant || n.stevedore) n.place = { ...origin.place, basis: n.stevedore ? "Countersign Maritime (#6596) lists it as a stevedore at this port" : "A published list names it as a tenant at this port" };
+      else if (n.place?.lat == null) n.offMap = true;
+    }
   }
   graph.stats = {
     nodes: graph.nodes.length,
@@ -235,7 +241,9 @@ async function simulate(scenario, { t, horizon, cascades, lags, durationHours, c
 function relies(graph, contracts, l) {
   if (l.to === graph.origin || graph.nodes.some((n) => n.id === l.to)) return;
   const name = contracts.nodes.find((n) => n.id === l.to)?.name || l.to.replace(/^org:/, "");
-  graph.nodes.push({ id: l.to, name, kind: "organisation", depth: 1, status: "documented", relation: l.relation, ...(l.unclear ? { unclear: true } : {}) });
+  // A published list's tenant of a wharf, dock or berth is at the port. A contract counterparty may be anywhere.
+  const tenant = (l.evidence || []).some((e) => e.sourceType === "published list record" && /\b(tenant|berth|wharf|dock)\b/i.test(e.record || ""));
+  graph.nodes.push({ id: l.to, name, kind: "organisation", depth: 1, status: "documented", relation: l.relation, ...(l.unclear ? { unclear: true } : {}), ...(tenant ? { tenant: true } : {}) });
   graph.links.push({ id: `sl_${graph.links.length}`, from: graph.origin, to: l.to, kind: "dependency", status: "documented", relation: `${name} ${l.relation}`, evidence: l.evidence, documented: true });
 }
 
@@ -504,6 +512,7 @@ async function portOutage(graph, t, { horizon, sc, lags, env, ask }) {
         status: status(stLag, horizon),
         exposedFromDay: stLag,
         simulated: true,
+        stevedore: true,
         relation: "runs a container terminal there",
       });
       graph.links.push({
