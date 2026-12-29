@@ -653,3 +653,24 @@ test("where a state has no port on the list, the one checked is called the neare
     globalThis.fetch = real;
   }
 });
+
+test("accounting software named under payments is filed under software", async () => {
+  const { readAnswer, refile } = await import("../api/_lib/situation.js");
+  const said = { needs: [{ kind: "payments", what: "Freight invoices", who: ["National Transport Insurance", "Xero"], behind: "", if_lost: "" }] };
+  const r = readAnswer({ choices: [{ message: { content: JSON.stringify(said) } }] });
+  const pay = r.needs.find((x) => x.kind === "payments");
+  const soft = r.needs.find((x) => x.kind === "software");
+  assert.deepEqual(pay.who, ["National Transport Insurance"]);
+  assert.deepEqual(soft.who, ["Xero"]);
+  // A software row the model already gave keeps its own names first.
+  const both = refile([{ kind: "payments", what: "p", who: ["Square", "QuickBooks"] }, { kind: "software", what: "s", who: ["Shopify"] }]);
+  assert.deepEqual(both.find((x) => x.kind === "payments").who, ["Square"]);
+  assert.deepEqual(both.find((x) => x.kind === "software").who, ["Shopify", "QuickBooks"]);
+  // Sage Pay takes payments and a bare "Wave" is any word; only the accounting packages move.
+  const near = refile([{ kind: "payments", what: "p", who: ["Sage Pay", "Wave"] }, { kind: "software", what: "s", who: [] }]);
+  assert.deepEqual(near.find((x) => x.kind === "payments").who, ["Sage Pay", "Wave"]);
+  const exact = refile([{ kind: "payments", what: "p", who: ["Sage", "Wave Accounting"] }]);
+  assert.deepEqual(exact.find((x) => x.kind === "software").who, ["Sage", "Wave Accounting"]);
+  // Payment firms stay where they are.
+  assert.deepEqual(refile([{ kind: "payments", what: "p", who: ["Tyro", "Commonwealth Bank"] }])[0].who, ["Tyro", "Commonwealth Bank"]);
+});

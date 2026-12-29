@@ -108,6 +108,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `public/answers.js`, `public/steps.js`, `public/panels.js`, `tools/answers.test.mjs` | Sources page & receipts made readable for visitors: plain line beside each receipt link ("Paid 0.01 test USDC · Epoch 293 · Open the raw proof"), short note when a receipt's registered Telegraph Intent differs from the question (such as Osuwon Footing's), plain provider names first with miner slug and number underneath, and an explanation on maps that have no receipts yet without promising a date. |
 | `public/stage.js`, `tools/e2e_verify.mjs` | On a phone nothing is drawn under the "companies are overseas" button, found by Ritapossible. |
 | `api/_lib/chain.js`, `api/_lib/situation.js`, `tools/chain.test.mjs` | "Further along the chain" said DoorDash is used by Ampol and BP, when the source says DoorDash serves Metcash's Mitre 10 stores and Metcash supplies tobacco to Ampol and BP. "Is used by" is now said only of a direct supplier with its own source, and answers saved before this are not shown again. Found by Kelly. |
+| `api/_lib/situation.js`, `tools/situation.test.mjs` | Accounting software (Xero, MYOB, QuickBooks and similar) named under payments is filed under software: it keeps the books, it does not move the money. A truck driver's "payments" had listed an insurer beside Xero and MYOB. Payment firms and insurers stay where they are (AdversarialEval, testing My situation) |
 
 ## New files
 

@@ -110,6 +110,23 @@ const textOf = (data) => data?.choices?.[0]?.message?.content ?? data?.response_
 
 const TOPIC = /^(supplier|power|payment|transport|delivery|sales|selling)s?( (origin|provider|method|network|channel)s?)?$/i;
 
+// Accounting software keeps the books; it does not move the money. The models file it under payments because an invoice is
+// sent from it, which put Xero and MYOB beside an insurer as a truck driver's "payments". Those names go under software.
+// "Sage" alone is the accounting package, but Sage Pay is a payment firm; "Wave" counts only as Wave Accounting or Wave
+// Financial, since the word alone could be anything.
+export const BOOKS = /^(xero|myob|quickbooks|intuit quickbooks|reckon( one)?|sage( accounting| business cloud| 50| intacct)?|freshbooks|wave (accounting|financial)|waveapps|zoho books)$/i;
+/** Moves accounting software named under payments into the software row, making that row when the answer had none. */
+export function refile(needs) {
+  const pay = needs.find((x) => x.kind === "payments");
+  const books = pay?.who.filter((w) => BOOKS.test(w)) || [];
+  if (!books.length) return needs;
+  pay.who = pay.who.filter((w) => !BOOKS.test(w));
+  const soft = needs.find((x) => x.kind === "software");
+  if (soft) soft.who = [...new Set([...soft.who, ...books])].slice(0, 2);
+  else needs.push({ kind: "software", what: "Accounting software", who: books, behind: "", ifLost: "" });
+  return needs;
+}
+
 /** Reads one answer. Anything not in the agreed shape is dropped; null when nothing usable is left. */
 export function readAnswer(data) {
   const raw = String(textOf(data) || "");
@@ -134,7 +151,7 @@ export function readAnswer(data) {
   };
   // One of the models puts the people served in the first list and gives its question without a list. Both are read.
   const all = [body.needs, body.serves].flatMap((l) => (Array.isArray(l) ? l : []));
-  const needs = rows(all, UP);
+  const needs = refile(rows(all, UP));
   const serves = rows(all, DOWN);
   const asks = [body.ask].flat().slice(0, 1).flatMap((x) => {
     const q = clip(x?.q, 120);
