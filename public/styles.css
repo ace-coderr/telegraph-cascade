@@ -414,6 +414,13 @@ svg.icon {
 .node .hit {
   fill: transparent;
 }
+/* The loss or gain halo, the origin's pulse and the confirmed ring are drawn wider than the company. They show, they do
+   not take taps, so a name beneath them still opens its own company. */
+.node .money-halo,
+.node .pulse,
+.node .ring {
+  pointer-events: none;
+}
 .node .dot {
   fill: var(--c);
   stroke: #04121f;
@@ -505,7 +512,9 @@ svg .link.possible.possible .flow {
   stroke-width: 3.5px;
   paint-order: stroke;
   stroke-linejoin: round;
-  pointer-events: none;
+  /* A shown name is part of its company: tapping it opens that company, never a line drawn underneath. */
+  pointer-events: auto;
+  cursor: pointer;
   opacity: 0;
   transition: opacity var(--t-med);
 }
@@ -514,6 +523,7 @@ svg .link.possible.possible .flow {
 }
 .node.label-off .label {
   opacity: 0;
+  pointer-events: none;
 }
 .node.hot .label,
 .node.selected .label,
@@ -1541,6 +1551,17 @@ pre {
 }
 .mine {
   scroll-margin-top: 12px;
+}
+.hop {
+  display: grid;
+  gap: 2px;
+  margin-top: 10px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.hop p {
+  font-size: 13.5px;
 }
 .watch {
   display: grid;

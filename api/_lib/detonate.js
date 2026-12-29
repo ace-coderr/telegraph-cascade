@@ -110,6 +110,8 @@ export function targets(cascades = loadCascades()) {
       const p = g.nodes.find((n) => n.id === l.to);
       const o = g.nodes.find((n) => n.id === l.from);
       if (!p || !o?.domain) continue;
+      // A company does not count as a customer of itself: Microsoft failing is not news for Microsoft.
+      if (plain(o.name) === plain(p.name)) continue;
       const v = providers.get(p.name) || { id: "provider:" + plain(p.name).replace(/ /g, "-"), name: p.name, kind: "provider", domains: new Map(), regions: new Set() };
       v.domains.set(o.domain, o.name);
       for (const r of l.regions || []) v.regions.add(r);

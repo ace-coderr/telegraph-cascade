@@ -3,7 +3,7 @@
 // Telegraph Cascade. One persistent map with one panel beside it. Five steps lead through a hack (what happened, who it
 // reached, what it cost, who says so, what could follow); Replay, My situation, Forecast scores and Developers are tools.
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
-import { needsSites, answer, groups, lengthOf, recoveryWords } from "./simulate.js";
+import { SIM_EXAMPLES, needsSites, answer, groups, lengthOf, recoveryWords } from "./simulate.js";
 import { createStage } from "./stage.js";
 import { CASES, furtherBack, startCase, tidy, allCases, workOut, caseMap } from "./cases.js";
 import { createSheet } from "./sheet.js";
@@ -15,7 +15,7 @@ import { nextSteps, tell, follow, watchWords } from "./next.js";
 import { ripplePanel, newRipple } from "./ripple-panel.js";
 import { rippleMap, aiName } from "./ripples.js";
 import { reportPanel } from "./report-panel.js";
-import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, quoteCounts } from "./core.js";
+import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, companyNames, quoteCounts } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
 const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {}, ledger: [] }, mcpEvidence: { mcp_investigations: [] } };
@@ -398,7 +398,7 @@ async function loadCascade(id) {
   try {
     g = await request(`/api/cascade?id=${encodeURIComponent(id)}`, null, 15000);
   } catch {
-    g = await request(`/data/cascades/${encodeURIComponent(id)}.json`, null, 15000);
+    g = companyNames(await request(`/data/cascades/${encodeURIComponent(id)}.json`, null, 15000));
   }
   cache.set(id, g);
   return g;
@@ -621,7 +621,7 @@ function drawStatus() {
   const about = state.route === "footprint" && !state.selected;
   const sim = state.route === "detonate" && !state.selected;
   const wait =
-    about && a.busy ? "Asking two AI services what this relies on. It usually takes 5 to 20 seconds."
+    about && a.busy ? "Asking two AI services what this relies on. It can take up to 30 seconds."
     : about && f.checking ? "Tracing routes through every cascade\u2026"
     : sim && d.busy ? "Running the simulation\u2026"
     : null;
@@ -954,7 +954,7 @@ function runLive() {
       if (state.incidentId !== id) return;
       // The map drawn during a run applies the same rule to what has arrived so far.
       const seen = applyStanding(working);
-      state.cascade = { ...working, ...seen, stats: cascadeStats({ ...seen, findings: working.findings }) };
+      state.cascade = companyNames({ ...working, ...seen, stats: cascadeStats({ ...seen, findings: working.findings }) });
       paint({ fit: false });
       if (!state.selected) renderRight();
     }, 260);
@@ -1151,11 +1151,6 @@ function stopPlay() {
 }
 
 // ---------- detonate ----------
-const SIM_EXAMPLES = [
-  { label: "Telstra is down for a day", target: "org:telstra", hours: 24, scenario: "baseline" },
-  { label: "AWS Sydney fails for a week", target: "provider:aws-sydney", hours: 168, scenario: "worst" },
-  { label: "Port of Melbourne closes for a month", target: "infra:port-of-melbourne", hours: 720, scenario: "worst" },
-];
 async function detonateControls() {
   if (!state.detonate.targets) {
     left.replaceChildren(div("loading", span("spinner")));
@@ -1610,6 +1605,7 @@ function aboutForm() {
       "How this works",
       el("p", "muted", "Two miners from different builders are asked the same question through Telegraph. Their answers come from general knowledge, with no source."),
       el("p", "muted", "If you add a website, public DNS and web services are also checked (#6763, #6769). The website is not sent to those two miners."),
+      el("p", "muted", "If you name a carrier, host or supplier that is not in Cascade's saved maps, recent outage and cyber incident news is checked (#6762)."),
       el("p", "muted", "Each run may cost this site up to 0.06 test USDC (0.08 with a website). Answering a follow-up question does not use up one of your 3. The same question asked again within 3 hours gets the saved answer."),
     ),
   ];
@@ -1753,6 +1749,7 @@ function aboutBrief() {
           ...h.partialNeeds.map((n) => div("strand", el("strong", "", n.label), el("p", "", n.what))),
         ),
       ),
+    furtherSection(r, saidBy),
     section("Who relies on you", ...(r.serves.length ? r.serves.map((x) => strand(x, true)) : [el("p", "muted", "Neither answer said who relies on you.")])),
     r.ask.length ? askMore(r) : null,
     section(
@@ -1761,6 +1758,7 @@ function aboutBrief() {
       ...(r.gridRoutes || []).map(gridRoute),
     ),
     dnsSection(r.dns, r.dnsRoutes, onDnsMap),
+    newsSection(r.news),
     gridSection(r.grid),
     linked.length ? section("Linked to an incident, not known to be hit", ...linked) : null,
     ripplePanel(r, rippleCtx()),
@@ -1818,6 +1816,36 @@ function nextSection(r) {
   );
 }
 // One or two questions whose answers change the list. Nothing is sent until the button is pressed.
+// ---------- further along the chain: what the companies you may rely on rely on themselves ----------
+function furtherSection(r, saidBy) {
+  const names = [...new Map(r.needs.flatMap((need) => need.names.filter((n) => n.relies?.length).map((n) => [n.org, { need, n }]))).values()];
+  if (!names.length) return null;
+  const from = (x) => {
+    const s = x.source;
+    const when = s.publishedAt ? `, ${date(s.publishedAt, true)}` : "";
+    return s.url ? link(s.url, `${s.publisher || "Source"}${when}`) : span("muted", `${s.publisher || "Source"}${when}`);
+  };
+  const row = (x) => div("hop", el("p", "", `${x.says}.`), el("small", "", from(x)), ...hops(x.then, x.name));
+  // Providers seen only in public records are one line, after what a document says.
+  function hops(list, whose) {
+    const web = list.filter((x) => x.how !== "document");
+    return [
+      ...list.filter((x) => x.how === "document").map(row),
+      web.length ? div("hop", el("p", "", `${whose}${whose.endsWith("s") ? "'" : "'s"} website or email uses ${listOf(web.map((x) => x.name))}.`), el("small", "", from(web[0]))) : null,
+    ].filter(Boolean);
+  }
+  return section(
+    "Further along the chain",
+    el("p", "muted", "What the companies on your list depend on themselves. Each line comes from a published document or a public record. It shows who relies on whom, not that anything has failed."),
+    ...(r.shared || []).slice(0, 2).map((x) => el("p", "", el("strong", "", x.name), ` is used by ${listOf(x.under)}, so one failure there could touch ${x.under.length === 2 ? "both" : "all of them"}.`)),
+    ...names.map(({ need, n }) => {
+      const d = details(`${n.name} · ${n.relies.length}`, el("p", "muted", `You would meet it through ${need.label.toLowerCase()}. ${saidBy(n.name) ? `You named ${n.name} yourself.` : `That you use ${n.name} is suggested by AI, not checked.`}`), ...hops(n.relies, n.name));
+      d.classList.add("further");
+      return d;
+    }),
+    el("small", "muted", "Only companies on Cascade's saved maps can be followed this way, and these lists are not complete."),
+  );
+}
 // ---------- best, baseline and worst case for your own situation ----------
 const daysOf = (n) => `${n} ${n === 1 ? "day" : "days"}`;
 const dollars = (n) => `A$${n.toLocaleString("en-AU")}`;
@@ -2090,6 +2118,33 @@ function dnsSection(dns, routes = [], onPick) {
       ? matched
       : [el("p", "muted", checked && dns.providers?.length ? "None of Cascade's tracked incidents share these providers. Cascade tracks a limited number of incidents, so this is not an all-clear." : dns.note)]),
     checked && dns.providers?.length ? el("small", "muted", dns.note) : null,
+  );
+}
+function newsSection(news) {
+  if (!news) return null;
+  const checked = news.status === "checked";
+  const count = news.items?.length || 0;
+  return section(
+    "Live news check outside saved maps",
+    div(
+      "row wrap",
+      chip(news.organisation),
+      badge(
+        checked ? (count ? "reported" : "unknown") : "unknown",
+        checked ? (count ? `${count} news ${count === 1 ? "report" : "reports"}` : "No reports found") : "Not checked",
+      ),
+      news.checkedAt ? span("muted mono", date(news.checkedAt, true)) : null,
+    ),
+    ...(checked && count
+      ? news.items.map((item) =>
+          div(
+            "finding",
+            link(item.url, icon("external", 13), item.title),
+            el("small", "muted", [item.publisher, item.publishedAt ? date(item.publishedAt, true) : null].filter(Boolean).join(" · ")),
+          ),
+        )
+      : [!checked ? el("p", "muted", `${news.miner}: not checked (${news.reason}).`) : null]),
+    el("small", "muted", `${news.note} Checked via ${news.miner}.`),
   );
 }
 function dnsCrossCheckSection(d) {

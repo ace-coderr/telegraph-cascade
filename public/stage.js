@@ -99,10 +99,17 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       sy = (clientY - r.top - oy) / s;
     return [(sx - view.x) / view.k, (sy - view.y) / view.k, sx, sy];
   }
+  // On a phone the map buttons and, under them, the "overseas" button lie across the top of the map, so nothing is
+  // fitted or named there.
+  function room() {
+    const inset = insets();
+    if (innerWidth < 900 && layout === "geo" && [...pos.values()].some((p) => p.overseas)) inset.top = Math.max(inset.top, 104 + (banner.hidden ? 0 : 42));
+    return inset;
+  }
   // The part of the screen that panels leave uncovered, in viewBox units.
   function clear() {
     const { s, r, ox, oy } = viewBoxSize();
-    const inset = insets();
+    const inset = room();
     return { x: (inset.left - ox) / s, y: (inset.top - oy) / s, w: Math.max(120, (r.width - inset.left - inset.right) / s), h: Math.max(120, (r.height - inset.top - inset.bottom) / s) };
   }
   // The whole world in that space. Nothing zooms out further than this.
@@ -458,7 +465,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       items.sort((a, b) => prio(b.n, b.e) - prio(a.n, a.e));
       if (layers.names) return nameAll(items.filter((x) => pos.get(x.id) && x.e.querySelector(".label")));
       const { r: frame } = viewBoxSize();
-      const inset = insets();
+      const inset = room();
       const [left, top, right, bottom] = [inset.left, inset.top, frame.width - inset.right, frame.height - inset.bottom];
       const at = (id) => {
         const xy = pos.get(id)?.xy;
@@ -542,7 +549,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   // Every node gets its name: each label takes the nearest free space, joined to its node by a line when moved away.
   function nameAll(items) {
     const { r, s, ox, oy } = viewBoxSize();
-    const inset = insets();
+    const inset = room();
     const [left, top, right, bottom] = [inset.left, inset.top, r.width - inset.right, r.height - inset.bottom];
     const at = (id) => [ox + s * (view.x + view.k * pos.get(id).xy[0]), oy + s * (view.y + view.k * pos.get(id).xy[1])];
     const overlap = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));

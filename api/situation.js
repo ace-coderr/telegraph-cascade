@@ -49,7 +49,7 @@ async function handle(req, res) {
     const now = await nearby(query.get("near").toUpperCase(), (query.get("place") || "").slice(0, 40));
     return now ? send(res, { ok: true, now }) : send(res, { ok: false, error: "Give an Australian state or territory, such as SA." }, 400);
   }
-  if (req.method !== "POST") return send(res, { ok: true, usage: `POST { text: what you do, in your own words (5 to 300 characters), answers?: [{ q, a }], domain?: website domain }. Asks two miners, AEMO notices and port wait where relevant, and optional domain checks via Countersign Enrich (#6763) and SkyClaim DNS (#6769): up to 0.06 test USDC (0.08 with a domain). Up to ${VISITOR_SITUATIONS} new questions a day for each visitor; the same question within three hours is answered from what was saved.` });
+  if (req.method !== "POST") return send(res, { ok: true, usage: `POST { text: what you do, in your own words (5 to 300 characters), answers?: [{ q, a }], domain?: website domain }. Asks two miners, AEMO notices and port wait where relevant, recent incident news (#6762) for a named carrier, host or supplier outside saved maps, and optional domain checks via Countersign Enrich (#6763) and SkyClaim DNS (#6769): up to 0.06 test USDC (0.08 with a domain). Up to ${VISITOR_SITUATIONS} new questions a day for each visitor; the same question within three hours is answered from what was saved.` });
   let b;
   try {
     b = await input(req);
@@ -71,7 +71,10 @@ async function handle(req, res) {
   if (!asking.has(id)) asking.set(id, paidFor(req, asked).finally(() => asking.delete(id)));
   const done = await asking.get(id);
   if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
-  const { ok, ...rest } = done.value;
+  const { ok, unclear, ...rest } = done.value;
+  // Words that describe nothing are said to be so. Asking again would not help, so this reads like a limit, with no retry.
+  const vague = "Cascade could not tell what you do from those words. Say it in a few plain ones, such as: I run a small cafe in Hobart.";
+  if (unclear) return send(res, { ok: false, limited: vague, error: vague }, 422);
   send(res, ok ? { ok, ...rest } : { ok, error: "Neither AI service gave an answer that could be read. Try again in a minute.", ...rest }, ok ? 200 : 502);
 }
 export default (req, res) => withDeadline(38_000, () => handle(req, res));

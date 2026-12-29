@@ -4,6 +4,7 @@
 // Headless Chrome: every route at phone, tablet, laptop and desktop sizes in both themes under the production CSP,
 // with accessibility checks and the core journeys (select, scenario, replay, layout, search, detonate, footprint).
 import { readAnswer, combine, nextQuestions } from "../api/_lib/situation.js";
+import { shared } from "../api/_lib/chain.js";
 import { reports as checkableReports } from "../public/assurance.js";
 import { townIn } from "../api/_lib/conditions.js";
 import { loadCascades } from "../api/_lib/detonate.js";
@@ -67,7 +68,7 @@ browser.newContext = async (options) => {
 // What the server returns for a situation, made by the real code from fixed answers, so no miner is asked here.
 function situationReply({ text, answers, domain }, one = false) {
   const row = (kind, what, who = []) => ({ kind, what, who, behind: "something further back", if_lost: "work stops for the day" });
-  const read = readAnswer({ answer: JSON.stringify({ needs: [{ ...row("payments", "card payments", ["National Australia Bank"]), behind: "electricity" }, { ...row("power", "lights and a sewing machine"), behind: "gas" }], serves: [row("customers", "couples with a date set")] }) });
+  const read = readAnswer({ answer: JSON.stringify({ needs: [{ ...row("payments", "card payments", ["National Australia Bank", "Commonwealth Bank"]), behind: "electricity" }, { ...row("power", "lights and a sewing machine"), behind: "gas" }], serves: [row("customers", "couples with a date set")] }) });
   const heard = [{ miner: "First", read }, { miner: "Second", read: one ? null : { ...read, needs: read.needs.slice(1) } }];
   const states = answers.map((a) => a.a);
   const lines = combine(heard, loadCascades());
@@ -97,7 +98,7 @@ function situationReply({ text, answers, domain }, one = false) {
         payments: { status: "checked", kind: "port wait", miner: "Countersign Maritime & Delay Risk (#6596)", source: "Port of Melbourne shipping schedule", asOf: "2026-12-28", days: { baseline: 2 }, summary: "Port wait at Port of Melbourne (AUMEL): ~48 h (moderate congestion)." },
       }
     : {};
-  return { ok: true, about: text, domain: domain || null, answers, states, town: townIn(states[0], [text, ...answers.map((a) => a.a)].join(" ")), ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: !!h.read, why: h.read ? null : "Its answer was cut off before the end" })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], dns, dnsRoutes, delays, calls: [], note: "" };
+  return { ok: true, about: text, domain: domain || null, answers, states, town: townIn(states[0], [text, ...answers.map((a) => a.a)].join(" ")), ...lines, shared: shared(lines.needs.flatMap((n) => n.names)), agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: !!h.read, why: h.read ? null : "Its answer was cut off before the end" })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], dns, dnsRoutes, delays, calls: [], note: "" };
 }
 const routes = ["/live", "/affected", "/money", "/providers", "/detonate", "/replay", "/footprint", "/calibration", "/developers"];
 const viewports = [
@@ -324,7 +325,8 @@ try {
         assert.ok(credit.seen, `credit not visible on ${rt} at ${w}x${h}`);
         if ([360, 1280].includes(w) && !process.env.CASCADE_BASE) {
           // Contrast is judged on the settled page, not part way through the panel fading in.
-          await page.evaluate(() => Promise.all(document.querySelector(".scroll").getAnimations({ subtree: true }).filter((x) => x.effect.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {}))));
+          // A redraw part way through can take the fading element away, and its "finished" then never comes, so 2 seconds is the most it waits.
+          await page.evaluate(() => Promise.race([new Promise((r) => setTimeout(r, 2000)), Promise.all(document.querySelector(".scroll").getAnimations({ subtree: true }).filter((x) => x.effect.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})))]));
           await page.evaluate(axe);
           const issues = await page.evaluate(async () =>
             (await window.axe.run(document)).violations.map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))]),
@@ -531,6 +533,10 @@ try {
         assert.match(await page.locator(".panel.right").innerText(), /Public DNS and web check/);
         assert.match(await page.locator(".panel.right").innerText(), /dresses\.example\.com\.au/);
         assert.match(await page.locator(".panel.right").innerText(), /with no source/);
+        // Further along: a company they may rely on opens to what it relies on, each line with where it comes from.
+        const further = page.locator("details.further", { hasText: "Commonwealth Bank" });
+        await further.locator("summary").click();
+        assert.match(await further.innerText(), /website or email uses[\s\S]*Cloudflare[\s\S]*Public DNS/);
         await page.getByRole("button", { name: "VIC", exact: true }).last().click();
         await page.getByRole("button", { name: "Update with my answers" }).click();
         await page.waitForFunction(() => !document.querySelector(".brief.about .chip.toggle"), null, { timeout: 20000 });
@@ -779,6 +785,7 @@ try {
       });
       if (kind === "offline") return r.abort();
       if (kind === "failed") return r.fulfill({ status: 502, json: { ok: false } });
+      if (kind === "unclear") return r.fulfill({ status: 422, json: { ok: false, limited: "Cascade could not tell what you do from those words." } });
       if (kind === "limited") return r.fulfill({ status: 429, json: { ok: false, limited: "You have used your 6 runs of your own situation for today." } });
       return r.fulfill({ json: situationReply(body, kind === "one") });
     });
@@ -815,6 +822,12 @@ try {
     assert.ok(at("What you rely on") === 0, titles.join(" | "));
     assert.ok(at("What you rely on") < at("Who relies on you") && at("Who relies on you") < at("What has happened") && at("What has happened") < at("Could this reach you?"), titles.join(" | "));
     assert.match(await page.locator(".brief.about").innerText(), /Suggested by AI, not checked: National Australia Bank/);
+    // Words that describe nothing: it says so, keeps them, and does not offer to ask the same again.
+    (await ask("unclear", "asdf qwerty nothing"))();
+    await status.getByText("could not tell what you do").waitFor();
+    await seen();
+    assert.equal(await status.getByRole("button", { name: "Try again" }).count(), 0);
+    assert.equal(await page.getByLabel("What you do").inputValue(), "asdf qwerty nothing");
     // Failed, then tried again.
     for (const [kind, words, said] of [["failed", "I am a dentist in Perth", /Neither AI service gave an answer that could be read/], ["offline", "I move freight in Melbourne", /The request did not get through/]]) {
       (await ask(kind, words))();
@@ -856,7 +869,7 @@ try {
     await page.getByLabel("What fails").waitFor();
     assert.equal(await page.getByLabel("Contract terms").isVisible(), false);
     assert.equal(await page.locator(".contract-terms summary").innerText(), "Have a contract? Check what you'd be owed (optional)");
-    assert.equal(await page.locator(".panel.left .examples button").count(), 3);
+    assert.equal(await page.locator(".panel.left .examples button").count(), 5);
     await page.getByRole("button", { name: "Port of Melbourne closes for a month" }).tap();
     assert.equal(await page.getByLabel("What fails").inputValue(), "infra:port-of-melbourne");
     assert.deepEqual(await page.locator('.panel.left .segment .seg[aria-pressed="true"]').filter({ hasText: /30 days|Worst/ }).allInnerTexts(), ["30 days", "Worst"]);
@@ -881,6 +894,25 @@ try {
     assert.match(money, /Woolworths Group shares\s+3 Dec to \d+ Dec\. The market as a whole/);
     assert.equal(await page.locator(".amount-card", { hasText: /\$140M/ }).count(), 0);
     assert.deepEqual(errors, [], `phone waiting: ${errors.join("; ")}`);
+    await ctx.close();
+  }
+  // On a short phone nothing is drawn under the "overseas" button, and tapping a company's name opens it.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
+    const page = await ctx.newPage();
+    await page.goto(`${base}/affected?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+    await page.locator(".beyond:not([hidden])").waitFor({ timeout: 30000 });
+    await page.waitForTimeout(1500);
+    const under = await page.evaluate(() => {
+      const b = document.querySelector(".beyond").getBoundingClientRect();
+      const hit = (r) => r.width && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+      return [...document.querySelectorAll("g.node")].filter((n) => [n.querySelector("circle"), n.classList.contains("label-off") ? null : n.querySelector(".label")].some((p) => p && hit(p.getBoundingClientRect()))).map((n) => n.textContent.trim());
+    });
+    assert.deepEqual(under, [], "no company is behind the overseas button");
+    const amazon = page.locator("g.node", { has: page.locator(".label", { hasText: "Amazon" }) }).first();
+    const name = await amazon.locator((await amazon.evaluate((n) => n.classList.contains("label-off"))) ? "circle" : ".label").first().boundingBox();
+    await page.touchscreen.tap(name.x + name.width / 2, name.y + name.height / 2);
+    await page.locator("#right").getByRole("heading", { name: "Amazon", exact: true }).waitFor({ timeout: 10000 });
     await ctx.close();
   }
   // A day the list of notices could not be read is said on the pages it could leave short.

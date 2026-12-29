@@ -295,6 +295,23 @@ export function mergeTwins(graph) {
   };
 }
 
+// The shares of a business held by a listed parent are the parent's.
+const PARENT_SHARES = { WES: "Wesfarmers" };
+// "Woolworths Group" is Woolworths to a customer. "Group" stays where one word would not be left without it.
+const shortName = (name) => name.replace(/ (Limited|Ltd)\.?$/i, "").replace(/^(\S+) (Group|Holdings)$/i, "$1");
+
+/** "WOW shareholders" means nothing to a customer, so a share price carries its company's name: "Woolworths shareholders". */
+export function companyNames(graph) {
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const nodes = graph.nodes.map((n) => {
+    if (n.kind !== "market" || !/^[A-Z0-9]{2,6} shareholders$/.test(n.name)) return n;
+    const owner = byId.get(graph.links.find((l) => l.kind === "market" && l.to === n.id)?.from);
+    const company = PARENT_SHARES[n.name.split(" ")[0]] || (owner && shortName(owner.name));
+    return company ? { ...n, name: `${company} shareholders` } : n;
+  });
+  return { ...graph, nodes };
+}
+
 /** A map under the present rules, whenever it was saved: one entry per company, standings and counts from its findings.
  * Asks no miner. */
 export function settle(graph) {
@@ -311,7 +328,7 @@ export function settle(graph) {
   const nodes = joined.nodes.map((n) => ((n.money || []).some((m) => components.has(m.findingId)) ? { ...n, money: n.money.filter((m) => !components.has(m.findingId)) } : n));
   const merged = { ...joined, nodes, findings };
   const seen = applyStanding(merged);
-  return { ...merged, ...seen, stats: { ...graph.stats, ...stats({ ...seen, findings: merged.findings }) } };
+  return companyNames({ ...merged, ...seen, stats: { ...graph.stats, ...stats({ ...seen, findings: merged.findings }) } });
 }
 
 /** Investor reaction in two groups: the company hit, the affected and the named beneficiaries; then companies that are

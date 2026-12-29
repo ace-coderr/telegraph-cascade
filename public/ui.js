@@ -180,7 +180,7 @@ export async function request(url, body, timeout = 24000) {
       : {}),
   });
   // A refusal for the day's limit carries the reason to show.
-  if (r.status === 429) throw Object.assign(Error("Request failed (429)"), { limited: (await r.json().catch(() => null))?.limited });
+  if ([422, 429].includes(r.status)) throw Object.assign(Error(`Request failed (${r.status})`), { limited: (await r.json().catch(() => null))?.limited });
   if (!r.ok || !r.headers.get("content-type")?.includes("json")) throw Error(`Request failed (${r.status})`);
   const reader = r.body.getReader(),
     decoder = new TextDecoder();

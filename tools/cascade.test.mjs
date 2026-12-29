@@ -168,7 +168,7 @@ test("One incident grows into a multi-order cascade, each step on evidence", asy
   assert.ok(growers && growers.status === "stated", "a company's own notice extends the chain");
   // The notice says volumes are expected to affect them, which does not say that it happened.
   assert.deepEqual([growers.standing, growers.depth], ["possible", null]);
-  assert.ok(by("ZZQ shareholders") && by("ZZQ shareholders").market.stockPct < 0);
+  assert.ok(by("Acme Foods shareholders") && by("Acme Foods shareholders").market.stockPct < 0);
   for (const l of g.links) assert.ok(l.evidence?.length || l.findingIds?.length, `link ${l.relation} has no evidence`);
   for (const n of g.nodes.filter((x) => x.depth > 0 && x.kind !== "provider"))
     assert.ok(g.findings.some((f) => f.subject === n.id || f.object === n.id), `${n.name} has no finding`);
