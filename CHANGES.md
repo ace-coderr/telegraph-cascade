@@ -125,6 +125,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `api/_lib/limits.js`, `tools/limits.test.mjs` | On Vercel a visitor is counted by the address Vercel sets, not by a header they can send. Found by onchaindc. |
 | `public/shell.css`, `public/app.js`, `tools/e2e_verify.mjs` | On a phone the hop buttons are 44px, and My situation says that all visitors share a daily total. Found by onchaindc. |
 | `public/sheet.js`, `public/app.js`, `tools/e2e_verify.mjs` | On a phone Simulate's smallest panel shows its what-if heading and cases whole, and tapping the grip comes back round to it. Found by Kelly. |
+| `public/ui.js`, `public/app.js`, `api/situation.js`, `api/_lib/situation.js`, `tools/inputs.test.mjs` | Found in testing: very long words showed the wrong AI error with a retry, fast taps on the home button sent one request each, and links on a first page load dropped the incident id. Now a refused input shows its plain reason, the button sends one request, links keep the id, and words with no letters are refused before anything is asked or paid. |
 
 ## New files
 
