@@ -873,6 +873,20 @@ function scenarioPanel(g) {
     const keep = scenarioKeep(g, k);
     return Math.max(0, ...consequences.filter((n) => !keep || keep.has(n.id)).map((n) => n.depth));
   };
+  // Why this count can differ from the Affected page's: what this case leaves out, or what only Worst takes in.
+  const split = () => {
+    const keep = scenarioKeep(g, state.scenario);
+    const aside = consequences.filter((n) => (keep ? !keep.has(n.id) : n.status === "reported"));
+    if (!aside.length) return null;
+    const rest = consequences.filter((n) => !aside.includes(n));
+    const [estimates, news] = ["estimated", "reported"].map((s) => aside.filter((n) => n.status === s).length);
+    const on = estimates + news < aside.length ? null : !estimates ? "news reports" : news ? "estimates or news reports" : estimates === 1 ? "an estimate by a named source" : "estimates by a named source";
+    const sourced = rest.length ? `${inWords(rest.length)} ${rest.length === 1 ? "is" : "are"} ${rest.some((n) => n.status === "estimated") ? "confirmed, named by a source or estimated by one" : "confirmed or named by a source"}. ` : "";
+    const many = `${inWords(aside.length)}${rest.length ? " more" : ""}`;
+    const them = aside.length === 1 ? "it" : "them";
+    const why = on ? `${aside.length === 1 ? "rests" : "rest"} only on ${on}` : `${aside.length === 1 ? "is" : "are"} not confirmed or named by a source`;
+    return el("p", "case-split", `${sourced}${many} ${why}, ${keep ? `so this case leaves ${them} out` : `and this case includes ${them}`}.`);
+  };
   const seg = div(
     "segment",
     ...Object.entries(H).map(([k, v]) => {
@@ -895,6 +909,7 @@ function scenarioPanel(g) {
       ? div("amount-card what-if", span("amount-big", audM(weekly.low * h.weeks)), el("p", "", `More lost sales if it lasts ${h.weeks} more week${h.weeks > 1 ? "s" : ""}, at ${audM(weekly.low)} a week.`))
       : el("p", "notice", "No source gives a weekly loss for this one, so there is no amount to show."),
     el("p", "", counted ? `${inWords(counted)} ${counted === 1 ? "company or group counts" : "companies or groups count"} as affected: ${{ best: "only those a source confirms or names", baseline: "those a source confirms or names, plus estimates by a named source", worst: "those a source confirms or names, plus estimates and news reports nobody has verified" }[state.scenario]}.` : "No one else is confirmed affected."),
+    split(),
     details("What each case counts",
     same.length
       ? el("p", "muted", same.length === 2 ? `All three cases count the same here (${counted}).` : `${H[state.scenario].label} and ${H[same[0]].label} count the same here (${counted}).`)
