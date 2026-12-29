@@ -876,7 +876,7 @@ try {
     assert.match(money, /not added together/);
     assert.doesNotMatch(money.replace(/\$200M for each week/, ""), /\$(190|195|200|320|330|340)M/);
     // The amount says which days it covers, and each name that may gain links to the report that named it.
-    assert.match(money, /This covers 8 to 13 December only, so it is not the total so far\. On 23 Dec, Craig Woolford, MST Marquee, put it at about \$200M for each week/);
+    assert.match(money, /This covers 8 to 13 December only\. Anything lost after that is not in it\. On 23 Dec, Craig Woolford, MST Marquee, put it at about \$200M for each week/);
     assert.ok(await page.locator(".may-gain a[href^='https://']").count(), "the report that names who may gain is linked");
     assert.match(money, /Woolworths Group shares\s+3 Dec to \d+ Dec\. The market as a whole/);
     assert.equal(await page.locator(".amount-card", { hasText: /\$140M/ }).count(), 0);

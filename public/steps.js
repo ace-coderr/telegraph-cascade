@@ -116,7 +116,7 @@ export function moneyHead(g, meta) {
   const what = /sales/i.test(top.m.measure) ? "lost sales" : /earnings|ebit|profit/i.test(top.m.measure) ? "lost earnings" : "losses";
   const title = top.m.basis === "confirmed" ? `${top.n.name} has reported ${range(top.m)} in ${what}` : `${top.n.name} may have ${range(top.m)} in ${what}`;
   const days = periodOf(g, top.n, top.m), weekly = weeklyLoss(g);
-  const only = days ? `This covers ${days} only, so it is not the total so far.${weekly?.n === top.n && weekly.m.estimatedBy ? ` ${weekly.m.publishedAt ? `On ${date(weekly.m.publishedAt)}, ` : ""}${weekly.m.estimatedBy}, put it at about ${range(weekly.m)} for each week it lasts.` : ""}` : "This is what has been published, and it may not be the total.";
+  const only = days ? `This covers ${days} only. Anything lost after that is not in it.${weekly?.n === top.n && weekly.m.estimatedBy ? ` ${weekly.m.publishedAt ? `On ${date(weekly.m.publishedAt)}, ` : ""}${weekly.m.estimatedBy}, put it at about ${range(weekly.m)} for each week it lasts.` : ""}` : "This is what has been published, and it may not be the total.";
   const from = top.n.depth === 0 && meta?.events?.length > 1 && meta.events.find((e) => e.loss);
   return head(title, only, el("p", "muted", "Each loss and gain below was published by a company or a named analyst. All amounts are in Australian dollars."), from ? el("p", "muted", `The lost sales are from the ${incidentOn(meta, from.at).toLowerCase()} only, which began on ${date(from.at)}.`) : null);
 }

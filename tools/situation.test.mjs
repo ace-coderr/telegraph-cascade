@@ -299,6 +299,10 @@ test("the storm risk, grid and pin are for where the person is, not where their 
     ["Perth cafe, beans from Sydney", "WA", "Perth"],
     ["I drive from Geelong to Ballarat", "VIC", "Geelong"],
     ["I sell strawberries in Western Australia", "WA", null],
+    ["My brother in Sydney sends stock to my store in Albany", "WA", "Albany"],
+    ["I get my parts in Melbourne. My garage is in Launceston", "TAS", "Launceston"],
+    ["I buy in Sydney and sell in Brisbane", "QLD", "Brisbane"],
+    ["I work from Ballarat", "VIC", "Ballarat"],
   ]) {
     assert.equal(statesIn(text)[0], state, text);
     assert.equal(townIn(state, text), town, text);
