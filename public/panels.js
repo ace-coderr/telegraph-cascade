@@ -4,6 +4,7 @@
 import { el, div, span, btn, icon, link, date, details, json } from "./ui.js";
 import { placeFor } from "./places.js";
 import { STATUS, KINDS, pathTo, audM, range, revenueCounts, conditional, marketGroups, leftOut, beneficiary, namedBy, ownerOf } from "./core.js";
+import { receiptSummary, receiptIntentNote } from "./answers.js";
 
 export const badge = (status, text) => span(`badge st-${status}`, text || STATUS[status]?.label || status);
 export const chip = (text, cls = "") => span(`chip ${cls}`, text);
@@ -89,12 +90,16 @@ export function callCard(c) {
   if (!c) return null;
   const via = chip(...callRoute(c));
   const receipt = safeUrl(c.receiptUrl);
+  const summary = receipt ? receiptSummary(c) : "";
+  const intentNote = receipt ? receiptIntentNote(c.intent, c.question) : null;
+  const title = c.miner?.name || c.miner?.slug || c.provider || "Data source";
   return div(
     "call",
-    div("row", el("strong", "", c.miner?.slug || c.provider || "Data source"), via),
+    div("row", el("strong", "", title), via),
     c.question ? el("p", "q", c.question) : null,
     div(
       "call-meta mono",
+      c.miner?.slug && c.miner.slug !== title ? span("", c.miner.slug) : null,
       c.miner?.id ? span("", `#${c.miner.id}`) : null,
       c.intent ? span("", c.intent) : null,
       c.registration?.activation ? span("", `registration ${c.registration.activation}${c.registration.routable === false ? " · not routable yet" : ""}`) : null,
@@ -109,7 +114,15 @@ export function callCard(c) {
     c.fallbackReason
       ? el("small", "warn", `${c.transport === "public-data" ? "Used because the miner gave no usable answer" : "Tried Telegraph first, then asked the miner directly"}: ${c.fallbackReason}`)
       : null,
-    receipt ? div("row wrap", link(receipt, icon("external", 13), "Telegraph receipt"), el("small", "muted", "Its public page is ready within about 3 hours of the call.")) : null,
+    receipt
+      ? div(
+          "row wrap",
+          summary ? el("small", "muted", `${summary} ·`) : null,
+          link(receipt, icon("external", 13), "Open the raw proof"),
+          el("small", "muted", "Its public page is ready within about 3 hours of the call."),
+        )
+      : null,
+    intentNote ? el("small", "muted", intentNote) : null,
     c.receipt ? details("Receipt details", json(c.receipt)) : null,
     !c.receipt && callRoute(c)[1] === "tg" ? el("small", "muted", "No receipt came back with this call.") : null,
   );

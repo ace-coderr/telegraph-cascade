@@ -2,7 +2,7 @@
 // Who answered what: nothing is lost or credited to the wrong provider, and a missing score is said, not guessed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answersBy, unanswered, testWords, isPublicData, onceEach } from "../public/answers.js";
+import { answersBy, unanswered, testWords, isPublicData, onceEach, receiptSummary, receiptIntentNote, noReceiptsNote, providerTitle } from "../public/answers.js";
 import { loadCascades } from "../api/_lib/detonate.js";
 
 test("on every saved map, each call and each fact it gave appears once, under the provider that gave it", () => {
@@ -37,4 +37,48 @@ test("test results are told as Telegraph recorded them on 28 December", () => {
 test("a call saved twice, as in the Woolworths map, is counted once", () => {
   const c = { id: "a", ok: true, question: "Q", miner: { slug: "one" } };
   assert.equal(answersBy({ calls: [c, { ...c }], questions: [], findings: [] })[0].calls, 1);
+});
+test("receipt summary, mismatched intent note, plain provider title and no-receipts map note", () => {
+  // 1. Plain receipt line beside receipt link
+  assert.equal(receiptSummary({ costUsd: 0.01, receipt: { epoch_id: 293 } }), "Paid 0.01 test USDC · Epoch 293");
+  assert.equal(receiptSummary({ receipt: { amount_uusdc: "10000", epoch_id: 300 } }), "Paid 0.01 test USDC · Epoch 300");
+  assert.equal(receiptSummary({ telegraphEpoch: 293 }), "Epoch 293");
+  assert.equal(receiptSummary({}), "");
+
+  // 2. Short note only when a receipt's registered Intent differs from the question
+  assert.match(receiptIntentNote("DNS_RECORD_LOOKUP_GENERAL", "Which organisations does Woolworths Group buy from or supply?"), /DNS_RECORD_LOOKUP_GENERAL/);
+  assert.equal(receiptIntentNote("DNS_RECORD_LOOKUP_GENERAL", "Which infrastructure providers appear in public DNS for woolworths.com.au?"), null);
+  assert.equal(receiptIntentNote("STOCK_PRICE_ASX_EQUITY", "What is the current WOW share price on the ASX?"), null);
+  assert.match(receiptIntentNote("STOCK_PRICE_ASX_EQUITY", "Which SOCI Act reporting duties apply to a supermarket?"), /STOCK_PRICE_ASX_EQUITY/);
+
+  // 3. Plain provider name first, slug underneath
+  assert.equal(providerTitle({ name: "osuwon-footing", id: "7039", title: "Osuwon Footing" }, []), "Osuwon Footing");
+  assert.equal(providerTitle({ name: "spillway", id: "7083", title: null }, [{ id: "7083", slug: "spillway", name: "Spillway Research Synthesis" }]), "Spillway Research Synthesis");
+  assert.equal(providerTitle({ name: "custom-source", id: null, title: null }, []), "custom-source");
+
+  // 4. Note on maps with no receipts yet (explains why, without promising a date)
+  const noRec = noReceiptsNote({ calls: [{ id: "1", transport: "direct-endpoint", miner: { slug: "osuwon-footing" } }] });
+  assert.match(noRec, /read directly before Telegraph receipts were turned on/);
+  assert.doesNotMatch(noRec, /\b(tomorrow|today|202\d|monday|tuesday|wednesday|thursday|friday|saturday|sunday|hours|days)\b/i);
+  assert.equal(noReceiptsNote({ calls: [{ id: "1", transport: "telegraph-key", receiptUrl: "https://devnode.telegraphprotocol.com/v1/blocks/293/deliveries/0xabc", miner: { slug: "osuwon-footing" } }] }), null);
+  assert.equal(noReceiptsNote({ calls: [{ id: "1", transport: "public-data", provider: "Yahoo Finance" }] }), null);
+
+  // Answers carry receipt summary and intent note onto each asked item
+  const [p] = answersBy({
+    calls: [{
+      id: "c1",
+      ok: true,
+      question: "Which organisations does Woolworths Group buy from or supply?",
+      intent: "DNS_RECORD_LOOKUP_GENERAL",
+      costUsd: 0.01,
+      receipt: { epoch_id: 293, receipt_hash: "0xabc" },
+      receiptUrl: "https://devnode.telegraphprotocol.com/v1/blocks/293/deliveries/0xabc",
+      miner: { id: "7039", slug: "osuwon-footing", name: "Osuwon Footing", builder: "ace-coderr" },
+    }],
+    questions: [],
+    findings: [],
+  });
+  assert.equal(p.title, "Osuwon Footing");
+  assert.equal(p.asked[0].receiptSummary, "Paid 0.01 test USDC · Epoch 293");
+  assert.match(p.asked[0].intentNote, /DNS_RECORD_LOOKUP_GENERAL/);
 });

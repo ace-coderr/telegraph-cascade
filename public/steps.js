@@ -4,7 +4,7 @@
 import { el, div, span, btn, icon, link, date, details } from "./ui.js";
 import { KINDS, audM, range, beneficiary, gained, conditional, leftOut, periodOf } from "./core.js";
 import { badge, chip, section, verificationLine } from "./panels.js";
-import { answersBy, unanswered, testWords, isPublicData, sourceName } from "./answers.js";
+import { answersBy, unanswered, testWords, isPublicData, sourceName, noReceiptsNote, providerTitle } from "./answers.js";
 
 export const STEPS = [
   { route: "live", title: "Current hacks", icon: "shield", next: "See who it reached" },
@@ -166,20 +166,25 @@ export function providerRows(g, capabilities = []) {
   const rows = answersBy(g);
   if (!rows.length) return div("", el("p", "muted", "No provider has been asked about this one yet."), also);
   const left = unanswered(g);
+  const missingReceipts = noReceiptsNote(g);
   return section(
     "Who answered what",
     el("p", "muted", "Open a provider to see what it was asked, what it said and what stands behind it."),
+    missingReceipts ? el("p", "muted", missingReceipts) : null,
     div(
       "companies",
       ...rows.map((p) => {
-        const role = capabilities.find((x) => p.id && x.id === p.id)?.role;
+        const cap = capabilities.find((x) => (p.id && x.id === p.id) || (p.name && x.slug === p.name));
+        const role = cap?.role;
+        const title = providerTitle(p, capabilities);
+        const meta = [p.name && p.name !== title ? p.name : null, p.id ? `miner #${p.id}` : null, p.builder ? `Built by ${p.builder}` : null].filter(Boolean).join(" · ");
         const box = el(
           "details",
           "answers",
           el(
             "summary",
             "company provider",
-            span("company-copy", el("strong", "", p.name), role ? el("small", "", role) : null, p.builder ? el("small", "", `Built by ${p.builder}`) : null),
+            span("company-copy", el("strong", "", title), role ? el("small", "", role) : null, meta ? el("small", "muted", meta) : null),
             span("tally", el("strong", "", String(p.ok)), el("small", "", p.ok === p.calls ? (p.calls === 1 ? "answer" : "answers") : `of ${p.calls} answered`)),
           ),
         );
@@ -205,6 +210,14 @@ function providerAnswers(p) {
         "answer",
         el("p", "q", a.question),
         a.ok ? (a.answer ? el("p", "", a.answer) : null) : el("p", "bad", `No answer: ${a.error}`),
+        a.receiptUrl
+          ? div(
+              "row wrap",
+              a.receiptSummary ? el("small", "muted", `${a.receiptSummary} ·`) : null,
+              link(a.receiptUrl, icon("external", 13), "Open the raw proof"),
+            )
+          : null,
+        a.intentNote ? el("small", "muted", a.intentNote) : null,
         a.ok && !a.facts.length ? el("small", "muted", "Nothing from this answer was added to the map.") : null,
         a.facts.length
           ? details(
