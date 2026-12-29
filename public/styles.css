@@ -1323,6 +1323,21 @@ blockquote {
 .muted-row .amount {
   color: var(--muted);
 }
+.may-gain {
+  display: grid;
+  gap: 8px;
+}
+.may-gain .row {
+  flex-wrap: wrap;
+}
+.may-gain .chip.pick {
+  flex: none;
+  cursor: pointer;
+}
+.may-gain a {
+  justify-self: start;
+  text-align: left;
+}
 .money-row > span:nth-child(2),
 .ledger-row > span:nth-child(2) {
   display: grid;

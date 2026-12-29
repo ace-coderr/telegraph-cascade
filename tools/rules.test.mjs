@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
-import { applyStanding, beneficiary, conditional, hedge, hedged, leftOut, marketGroups, mergeTwins, settle } from "../public/core.js";
+import { applyStanding, beneficiary, conditional, hedge, hedged, leftOut, marketGroups, mergeTwins, settle, periodOf } from "../public/core.js";
 import { amounts, furtherAmounts, incidentOn, weeklyLoss } from "../public/steps.js";
 import { INCIDENTS } from "../api/_lib/records.js";
 import { latest, snapshot } from "../api/_lib/store.js";
@@ -137,4 +137,14 @@ test("Woolworths' two incidents stay apart, and its lost sales belong to the sec
   assert.match(origin.money.find((m) => m.basis === "confirmed").evidence.quote, /^Since the second incident commenced on 8 December/);
   // An organisation that reported one incident is shown as before.
   assert.ok(INCIDENTS.filter((i) => i !== meta).every((i) => !i.events && incidentOn(i, i.reportedAt) === null));
+});
+
+test("A published amount says which days it covers, only when the map says so", () => {
+  const n = { id: "org:a" }, m = { low: 180, high: 180, measure: "sales impact" };
+  const f = (statement, over = {}) => ({ findings: [{ kind: "demand", subject: "org:a", amount: { low: 180, high: 180 }, statement, ...over }] });
+  assert.equal(periodOf(f("A: Group sales lost, 8 to 13 December."), n, m), "8 to 13 December");
+  assert.equal(periodOf({ findings: [] }, n, { ...m, measure: "Extra sales, 28 November to 3 December" }), "28 November to 3 December");
+  assert.equal(periodOf(f("A: sales lost."), n, m), null);
+  assert.equal(periodOf(f("B: sales lost, 8 to 13 December.", { subject: "org:b" }), n, m), null, "another company's days are not borrowed");
+  assert.equal(periodOf(f("A: sales lost, 8 to 13 December.", { amount: { low: 200, high: 200 } }), n, m), null, "another amount's days are not borrowed");
 });
