@@ -35,6 +35,27 @@ test("a shared supplier needs two different companies", () => {
   assert.deepEqual(shared(list.slice(0, 1)), []);
 });
 
+test("a supplier's supplier is not said to be used by the company further down", () => {
+  const id = (name) => `org:${name.toLowerCase()}`;
+  const link = (from, to, direction, relation) => ({ kind: "dependency", from: id(from), to: id(to), direction, relation, evidence: [{ url: "https://example.com/source", publisher: "Example" }] });
+  const map = {
+    incidentId: "test",
+    nodes: ["Ampol", "BP", "Metcash", "DoorDash"].map((name) => ({ id: id(name), name, kind: "organisation" })),
+    links: [
+      link("Metcash", "Ampol", "downstream", "Metcash supplies tobacco to Ampol"),
+      link("Metcash", "BP", "downstream", "Metcash supplies tobacco to BP"),
+      link("Metcash", "DoorDash", "upstream", "DoorDash serves Metcash's Mitre 10 stores"),
+    ],
+  };
+  const list = ["Ampol", "BP", "Metcash", "DoorDash"].map((name) => ({ name, relies: suppliersOf(name, [map]) }));
+  // The further step is still listed, under Metcash and in the map's own words.
+  assert.deepEqual(names(list[0].relies), ["Metcash"]);
+  assert.deepEqual(names(list[0].relies[0].then), ["DoorDash"]);
+  assert.deepEqual(names(list[2].relies), ["DoorDash"]);
+  // Only Metcash is used directly by two of them. Nothing says Ampol or BP use DoorDash.
+  assert.deepEqual(shared(list), [{ name: "Metcash", under: ["Ampol", "BP"] }]);
+});
+
 test("one company written two ways is one company", () => {
   const row = { kind: "supplies", what: "fruit", who: ["Woolworths", "Woolworths Group"], behind: "local growers", if_lost: "l" };
   const read = readAnswer({ answer: JSON.stringify({ needs: [row], serves: [] }) });

@@ -88,7 +88,7 @@ export function promptFor(text, answers = []) {
   ].filter(Boolean).join(" ");
 }
 /** Raise when replies are read or lined up differently. A change to the question itself is picked up on its own. */
-const ANSWER_FORM = 4;
+const ANSWER_FORM = 5;
 /** Part of every saved answer's key, so one made under another question or form is never given back. */
 export const VERSION = `${ANSWER_FORM}-${createHash("sha256").update(promptFor("?")).digest("hex").slice(0, 8)}`;
 

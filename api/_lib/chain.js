@@ -56,25 +56,17 @@ export function suppliersOf(name, cascades, steps = 2, seen = new Set()) {
     .map((x) => ({ ...x, then: x.how === "document" ? suppliersOf(x.name, cascades, steps - 1, trail) : [] }));
 }
 
-/** Suppliers that stand behind two or more of the organisations named: one failure there could reach the person twice. */
+/** Suppliers that two or more of the organisations named each use directly: one failure there could reach the person
+ *  twice. Only a direct supplier counts, with its own source. A supplier's supplier is not "used by" the first company:
+ *  DoorDash serving Metcash does not show that a Metcash customer uses DoorDash. */
 export function shared(names) {
   const behind = new Map();
-  for (const n of names) {
-    const once = new Set();
-    // Further along, only documents count: a supplier's website host is too weak a link to call shared.
-    const walk = (list, first) => {
-      for (const x of (list || []).filter((y) => first || y.how === "document")) {
-        const key = keyOf(x.name);
-        if (!once.has(key)) {
-          once.add(key);
-          const had = behind.get(key) || { name: x.name, under: [] };
-          had.under.push(n.name);
-          behind.set(key, had);
-        }
-        walk(x.then, false);
-      }
-    };
-    walk(n.relies, true);
-  }
+  for (const n of names)
+    for (const x of n.relies || []) {
+      const key = keyOf(x.name);
+      const had = behind.get(key) || { name: x.name, under: [] };
+      had.under.push(n.name);
+      behind.set(key, had);
+    }
   return [...behind.values()].filter((x) => x.under.length > 1).sort((a, b) => b.under.length - a.under.length || a.name.localeCompare(b.name));
 }

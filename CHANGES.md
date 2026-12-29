@@ -104,6 +104,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `api/_lib/situation.js`, `public/app.js`, `tools/situation.test.mjs` | "If it stopped" lines are asked for as a full effect, not just the thing lost, and a supplier as a maker or wholesaler the business could buy from, never a shop or rival. The wait is said to take up to 30 seconds (NFT KING measured 27). For Tasmania and the ACT the port is called the nearest one that can be checked. |
 | `public/core.js`, `public/data/cascades/`, `tools/rules.test.mjs` | A share price is named for its company ("Woolworths shareholders"), not its share code. |
 | `public/stage.js`, `tools/e2e_verify.mjs` | On a phone nothing is drawn under the "companies are overseas" button, found by Ritapossible. |
+| `api/_lib/chain.js`, `api/_lib/situation.js`, `tools/chain.test.mjs` | "Further along the chain" said DoorDash is used by Ampol and BP, when the source says DoorDash serves Metcash's Mitre 10 stores and Metcash supplies tobacco to Ampol and BP. "Is used by" is now said only of a direct supplier with its own source, and answers saved before this are not shown again. Found by Kelly. |
 
 ## New files
 
