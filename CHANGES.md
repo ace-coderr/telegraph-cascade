@@ -126,6 +126,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `public/shell.css`, `public/app.js`, `tools/e2e_verify.mjs` | On a phone the hop buttons are 44px, and My situation says that all visitors share a daily total. Found by onchaindc. |
 | `public/sheet.js`, `public/app.js`, `tools/e2e_verify.mjs` | On a phone Simulate's smallest panel shows its what-if heading and cases whole, and tapping the grip comes back round to it. Found by Kelly. |
 | `public/core.js`, `public/steps.js`, `public/app.js`, `public/panels.js`, `public/stage.js`, `public/find.js`, `api/_lib/footprint.js`, `api/mcp.js`, `tools/regulators.test.mjs`, `verify.sh` | Found by Go Hard Sensei: Home Affairs said "Two others were affected", but the two were the Australian Signals Directorate and the OAIC, which may only be owed a report, and Yotpo's 25 included them too. A regulator is now left out of every affected count, headline and list, on the pages, in the API and in MCP. Each is listed under "Reports that may be due", with "Applies if conditions are met" |
+| `public/ui.js`, `public/app.js`, `api/situation.js`, `api/_lib/situation.js`, `tools/inputs.test.mjs` | Found in testing: very long words showed the wrong AI error with a retry, fast taps on the home button sent one request each, and links on a first page load dropped the incident id. Now a refused input shows its plain reason, the button sends one request, links keep the id, and words with no letters are refused before anything is asked or paid. Found and fixed by onchaindc (#43). |
 
 ## New files
 

@@ -654,7 +654,7 @@ function drawStatus() {
 }
 // Why a request failed, in plain words. A refusal for a limit says its own reason, and trying again would not help.
 const whyFailed = (e, other) =>
-  e.limited || (e.name === "TimeoutError" ? "This took too long, so it was stopped." : e instanceof TypeError ? "The request did not get through. Check your internet connection." : other);
+  e.limited || e.reason || (e.name === "TimeoutError" ? "This took too long, so it was stopped." : e instanceof TypeError ? "The request did not get through. Check your internet connection." : other);
 // Closes the keyboard and raises the sheet, so the message at the top is in view.
 function showWaiting() {
   if (phone.matches) document.activeElement?.blur?.();
@@ -1335,7 +1335,7 @@ async function runDetonate() {
     sheet.open("half");
   } catch (e) {
     if (n !== detSeq) return;
-    Object.assign(d, { busy: false, error: { why: whyFailed(e, "The simulation could not be run."), final: !!e.limited } });
+    Object.assign(d, { busy: false, error: { why: whyFailed(e, "The simulation could not be run."), final: !!(e.limited || e.final) } });
     drawStatus();
     sheet.open("half");
   } finally {
@@ -1532,6 +1532,8 @@ function footprintForm() {
 
 // ---------- your own situation ----------
 const PRIVACY = `Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to ${VISITOR_SITUATIONS} times a day. All visitors share a daily total, so it can run out.`;
+// At least two letters in any language: punctuation, emoji and numbers alone cannot say what someone does.
+const hasWords = (text) => (String(text || "").match(/\p{L}/gu) || []).length >= 2;
 const EXAMPLES = [
   "I sell strawberries at a roadside stand in Western Australia",
   "I run a hair salon in Adelaide and most people pay by card",
@@ -1553,14 +1555,23 @@ function askHere() {
     form.classList.toggle("typed", !!box.value.trim());
     renderFoot();
   };
+  let sending = false;
   const ask = async () => {
+    if (sending) return;
     const text = box.value.trim();
     if (text.length < 5) return box.focus(), toast("Write a few words about what you do.");
+    if (text.length > 300) return box.focus(), toast("Keep it to 300 characters or fewer.");
+    if (!hasWords(text)) return box.focus(), toast("Write a few words about what you do.");
     if (text !== a.result?.about) a.answers = {};
     // Nothing the visitor cannot see on this page is sent with their words.
     Object.assign(a, { text, domain: "" });
-    await go("footprint");
-    runAbout();
+    sending = true;
+    try {
+      await go("footprint");
+      runAbout();
+    } finally {
+      sending = false;
+    }
   };
   box.onkeydown = (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.preventDefault(), ask();
@@ -1594,7 +1605,10 @@ function aboutForm() {
   dom.setAttribute("aria-label", "Your website domain (optional)");
   dom.oninput = () => (a.domain = dom.value);
   const go = () => {
-    if (a.text.trim().length < 5) return box.focus(), toast("Write a few words about what you do.");
+    const words = a.text.trim();
+    if (words.length < 5) return box.focus(), toast("Write a few words about what you do.");
+    if (words.length > 300) return box.focus(), toast("Keep it to 300 characters or fewer.");
+    if (!hasWords(words)) return box.focus(), toast("Write a few words about what you do.");
     const rawDom = a.domain.trim();
     if (rawDom && !DOMAIN_RE.test(cleanDomainInput(rawDom))) return dom.focus(), toast("Enter a website domain like example.com.au, or leave it blank.");
     // New words are a new situation, so earlier answers no longer apply.
@@ -1652,7 +1666,7 @@ async function runAbout() {
     if (run !== a.run) return;
     a.result = null;
     a.error = whyFailed(e, "Neither AI service gave an answer that could be read.");
-    a.final = !!e.limited;
+    a.final = !!(e.limited || e.final);
   }
   a.busy = false;
   if (state.route !== "footprint") return;
@@ -2138,7 +2152,7 @@ async function runFootprint() {
     if (state.footprint.route) stage.select("you");
     right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
   } catch (e) {
-    Object.assign(state.footprint, { checking: false, checkError: { why: whyFailed(e, "The exposure check could not be run."), final: !!e.limited } });
+    Object.assign(state.footprint, { checking: false, checkError: { why: whyFailed(e, "The exposure check could not be run."), final: !!(e.limited || e.final) } });
     drawStatus();
     sheet.open("half");
   }
@@ -2543,10 +2557,13 @@ async function boot({ keepCascade = false } = {}) {
     state.footprint.context = null;
   }
   if (stepOf(state.route) >= 0) state.step = state.route;
+  // Set the incident before drawing links, so copied and new-tab links keep the incident id.
+  const changed = id !== state.incidentId || !state.cascade;
+  state.incidentId = id;
   updateRail();
   renderFoot();
   tide.surge();
-  if (!keepCascade || id !== state.incidentId || !state.cascade) await openIncident(id);
+  if (!keepCascade || changed) await openIncident(id);
   state.selected = params.get("node") || null;
   if (state.route === "replay" && !state.asOf && state.cascade) {
     const t = timelineDates(state.cascade);
