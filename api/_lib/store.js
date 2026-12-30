@@ -145,12 +145,14 @@ export async function save(graph) {
   try {
     prev = await saved(graph.incidentId);
   } catch {
-    return { change: null, entry: null, previous: null, kept: { reason: "The saved map could not be read, so it was not replaced.", map: snapshot(graph.incidentId) } };
+    const map = snapshot(graph.incidentId);
+    return { change: null, entry: null, previous: null, kept: { reason: "The saved map could not be read, so it was not replaced.", map: map && current(map) } };
   }
   const reason = keepReason(prev, graph);
   if (reason) {
     console.warn(`Saved map for ${graph.incidentId} kept: ${reason}`);
-    return { change: null, entry: null, previous: prev?.version || null, kept: { reason, map: prev } };
+    // Sent as every visit reads it, with the published links, so it can be set beside what the run found.
+    return { change: null, entry: null, previous: prev?.version || null, kept: { reason, map: prev && current(prev) } };
   }
   const change = diff(prev && prev.version !== graph.version ? prev : prev ? graph : null, graph);
   const entry = {

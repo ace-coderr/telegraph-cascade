@@ -8,6 +8,8 @@ import { shared } from "../api/_lib/chain.js";
 import { reports as checkableReports } from "../public/assurance.js";
 import { townIn } from "../api/_lib/conditions.js";
 import { loadCascades } from "../api/_lib/detonate.js";
+import { keepReason } from "../api/_lib/guard.js";
+import { settle as settleMap, runFindings } from "../public/core.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium } from "playwright";
@@ -134,6 +136,109 @@ async function liveRun(page) {
   assert.equal(await nodes(page), drawn, "every node of the result is drawn");
   assert.equal(await page.locator(".stage .node.label-off").count(), 0, "every node is named");
   await page.unroute(/\/api\/cascade\?.*live=1/);
+}
+// A run that was not saved: 69 checks answer, one is refused, and keeping it would lose an entry the saved map has.
+const held = settleMap(saved);
+const lost = held.nodes.find((n) => n.name === "Inghams");
+const extra = { id: "org:gamma test stores", name: "Gamma Test Stores", kind: "organisation", status: "reported", depth: 1, money: [] };
+const extraFinding = { id: "f_gamma_test", subject: extra.id, object: held.nodes.find((n) => n.depth === 0).id, kind: "effect", status: "reported", statement: "Gamma Test Stores reported late deliveries.", evidence: [{ url: "https://example.com/gamma", publisher: "Example News", publishedAt: "2026-12-20", quote: "Gamma Test Stores reported late deliveries." }] };
+const asked = (ok, i) => ({ id: `t${i}`, ok, miner: { id: "1", slug: "test-source", name: "Test source" }, latencyMs: 5, ...(ok ? {} : { httpStatus: 403, error: "Refused by Telegraph (HTTP 403)" }) });
+const partRun = { ...held, version: "0badc0de0bad", stats: { ...held.stats, deferred: 0 }, nodes: [...held.nodes.filter((n) => n !== lost), extra], findings: [...held.findings.filter((f) => f.subject !== lost.id && f.object !== lost.id), extraFinding], questions: [], calls: Array.from({ length: 70 }, (_, i) => asked(i < 69, i)) };
+const keptFor = keepReason(saved, partRun);
+assert.match(keptFor, /^The run was incomplete/, "the guard keeps the saved map for this run");
+const found = runFindings(held, partRun, { reason: keptFor });
+const keptStream = [sse("hello", { transport: "direct-endpoint" }), sse("call", { call: asked(true, 0) }), sse("result", { graph: held, change: null, kept: keptFor, found })].join("");
+const sameRun = { ...partRun, nodes: held.nodes.filter((n) => n !== lost), findings: held.findings.filter((f) => f.subject !== lost.id && f.object !== lost.id) };
+const nothingStream = [sse("hello", { transport: "direct-endpoint" }), sse("result", { graph: held, change: null, kept: keptFor, found: runFindings(held, sameRun, { reason: keptFor }) })].join("");
+// The connection drops before the result: only what had arrived is known.
+const droppedStream = [sse("hello", { transport: "direct-endpoint" }), sse("call", { call: asked(true, 0) }), sse("call", { call: asked(false, 1) }), sse("node", { node: extra })].join("");
+async function keptRunJourney(page, mobile, theme) {
+  let stream = keptStream;
+  await page.route(/\/api\/cascade\?.*live=1/, (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: stream }));
+  await page.goto(`${base}/providers?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  const card = page.locator("#found .found-card");
+  const investigate = async () => {
+    await page.getByRole("button", { name: "Investigate now" }).click();
+    await card.waitFor({ timeout: 20000 });
+  };
+  await investigate();
+  const text = await card.innerText();
+  assert.match(text, /69 of 70 checks answered\. 1 failed, so the saved map was not replaced\. This is what the run found\./);
+  assert.match(text, /From an incomplete run\. Seen only in this visit and not saved\./);
+  assert.match(text, /New organisations · 1[\s\S]*Gamma Test Stores/i);
+  assert.match(text, /Gamma Test Stores reported late deliveries\.[\s\S]*Example News/);
+  assert.match(text, /Not confirmed in this run · \d+[\s\S]*Inghams/i);
+  assert.doesNotMatch(text.replace("does not mean no longer affected", ""), /no longer affected/);
+  assert.equal(await page.locator(".stage .node", { hasText: "Gamma Test Stores" }).count(), 0, "the map stays the saved one");
+  // It is the first thing in the panel, above the saved map's details, and on screen without scrolling.
+  await page.waitForTimeout(800);
+  const [top, below] = await Promise.all([card.locator("h2").boundingBox(), page.locator("#right .brief").first().boundingBox()]);
+  assert.ok(top.y >= 0 && top.y + top.height <= page.viewportSize().height, "the heading is on screen");
+  assert.ok(!below || top.y < below.y, "it is above the saved map's details");
+  assert.ok(await card.evaluate((c) => c.scrollWidth <= c.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth), "nothing runs out sideways");
+  await page.evaluate(axe);
+  assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations.map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))])), [], `the findings card, ${theme}`);
+  // It does not leave with the toast.
+  await page.waitForTimeout(6000);
+  assert.ok(await card.isVisible(), "still there after the toast has gone");
+  if (process.env.CASCADE_SHOTS) {
+    const shot = (name) => page.screenshot({ path: `${process.env.CASCADE_SHOTS}/found-${mobile ? "phone" : "computer"}-${theme}${name}.png` });
+    await shot("");
+    if (mobile) {
+      await page.locator(".sheet-grip").click();
+      await page.waitForTimeout(700);
+      await shot("-open");
+    }
+  }
+  // The visitor closes it.
+  await page.getByRole("button", { name: "Close what this run found" }).click();
+  assert.equal(await card.count(), 0);
+  // Opening another incident lets it go, and coming back does not return it.
+  await investigate();
+  await page.locator("#rail").getByRole("link", { name: "Current hacks" }).click();
+  await page.locator(".case", { hasText: "Yotpo" }).click();
+  await page.waitForFunction(() => /Yotpo/.test(document.querySelector("#right h1")?.textContent || ""), null, { timeout: 20000 });
+  assert.equal(await card.count(), 0, "it belongs to the other incident");
+  await page.locator("#rail").getByRole("link", { name: "Current hacks" }).click();
+  await page.locator(".case", { hasText: "Woolworths" }).first().click();
+  await page.waitForFunction(() => /Woolworths/.test(document.title), null, { timeout: 20000 });
+  assert.equal(await card.count(), 0);
+  // A new run takes its place.
+  await page.goto(`${base}/providers?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  await investigate();
+  stream = recording;
+  await page.getByRole("button", { name: "Investigate now" }).click();
+  await page.waitForFunction(() => /feedfacecafe/i.test(document.querySelector("#right")?.innerText || ""), null, { timeout: 20000 });
+  assert.equal(await card.count(), 0, "a run that was saved shows no such card");
+  // Nothing new: it says so, and writes out every saved entry it confirmed again.
+  stream = nothingStream;
+  await investigate();
+  const same = await card.innerText();
+  assert.match(same, /It found nothing new\./);
+  assert.match(same, /Confirmed again · \d+[\s\S]*Endeavour Group, /i);
+  assert.doesNotMatch(same, /New organisations|New findings|more names/i);
+  await page.getByRole("button", { name: "Close what this run found" }).click();
+  // A dropped connection: what had arrived is shown the same way, marked unfinished.
+  stream = droppedStream;
+  await investigate();
+  const cut = await card.innerText();
+  assert.match(cut, /1 of 2 checks answered\. 1 failed\. The run stopped before it finished, so the saved map was not replaced\. This is what had arrived\./);
+  assert.match(cut, /Unfinished run\./);
+  assert.match(cut, /Gamma Test Stores/);
+  await page.unroute(/\/api\/cascade\?.*live=1/);
+  // A simulated failure is named in the tab and on the way back, not the incident it was opened from.
+  await page.goto(`${base}/detonate?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  await page.locator(".panel.left select").selectOption("infra:port-of-melbourne");
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  await page.locator(".brief.sim").waitFor({ timeout: 30000 });
+  assert.equal(await page.title(), "Simulate · Port of Melbourne | Telegraph Cascade");
+  const leave = page.getByRole("button", { name: "Leave the Port of Melbourne simulation" });
+  assert.equal(await page.getByRole("button", { name: /Woolworths Group map/ }).count(), 0);
+  await leave.click();
+  assert.equal(await page.title(), "Simulate · Woolworths Group | Telegraph Cascade");
 }
 // The providers step explains the forecasts for this hack and compares the providers, and leads on to all the scores.
 async function insight(page) {
@@ -492,7 +597,8 @@ try {
         await page.getByRole("button", { name: "7 days" }).click();
         await page.locator(".recovery").getByText("94%", { exact: true }).waitFor({ timeout: 30000 });
         assert.match(await page.locator(".recovery").innerText(), /not hacks[\s\S]*From Backcast by JDollar/);
-        await page.getByRole("button", { name: /Back to the .* map/ }).click();
+        assert.match(await page.title(), / · (?!Woolworths)[^|]+ \| Telegraph Cascade$/, "the tab names what was simulated");
+        await page.getByRole("button", { name: /^Leave the .+ simulation$/ }).click();
         assert.equal(await page.locator(".sim-banner:not([hidden])").count(), 0, "the real map comes back without the simulation label");
         // Footprint: a named supplier traces a route through a cascade.
         await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
@@ -691,6 +797,21 @@ try {
       await ctx.close();
     }
   }
+  // A run that was not saved, and the simulation's names, on a computer and a phone in both themes.
+  for (const theme of ["dark", "light"]) {
+    for (const [w, h, mobile] of [[1440, 900, false], [390, 844, true]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: theme, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: process.env.CASCADE_SHOTS && mobile ? 2 : 1 });
+      const page = await ctx.newPage();
+      if (process.env.CASCADE_OFFLINE === "1") await page.route("https://**/*", (route) => route.abort());
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+      page.on("console", (m) => m.type() === "error" && !/net::ERR|Failed to load resource/.test(m.text()) && errors.push(`console: ${m.text()}`));
+      await keptRunJourney(page, mobile, theme);
+      assert.deepEqual(errors, [], `${w}x${h} ${theme}: ${errors.join("; ")}`);
+      await ctx.close();
+    }
+  }
+  console.log("Kept run and simulation name journeys passed: 1440x900 and 390x844, both themes");
   // First-time visitors, on a computer and a phone.
   for (const [w, h, mobile] of [[1440, 900, false], [390, 844, true]]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile });

@@ -2244,3 +2244,94 @@ dialog::backdrop {
     display: none;
   }
 }
+
+/* What a run that was not saved found: above the saved map's details, and marked apart from them. */
+.found {
+  margin-bottom: 22px;
+}
+.found[hidden] {
+  display: none;
+}
+.found-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--accent);
+  background: var(--panel-solid);
+  overflow-wrap: anywhere;
+}
+.found-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.found-head h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.found-close {
+  flex: none;
+  min-height: 44px;
+}
+.found-line {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.found-note {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.found-group {
+  display: grid;
+  gap: 8px;
+}
+.found-group h3 {
+  font-size: 13px;
+  margin: 0;
+}
+.found-group > p,
+.found-group ul {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.found-group ul {
+  padding-left: 18px;
+}
+.found-card details > summary {
+  padding-block: 8px;
+  cursor: pointer;
+}
+.found-row,
+.found-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.found-finding {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.found-sources {
+  font-size: 12.5px;
+}
+.found-sources a {
+  text-decoration: underline;
+}
+/* The status colour is on the dot: amber words on white are too faint to read. */
+.found-card .badge {
+  color: var(--ink);
+}
+.found-card .badge::before {
+  background: var(--sc, var(--muted));
+}

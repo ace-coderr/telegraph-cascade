@@ -33,7 +33,7 @@ import { placeOf, domainOf } from "./places.js";
 import { owns } from "./entities.js";
 import { withCompanyLinks } from "./company-links.js";
 import { INCIDENTS } from "./records.js";
-import { STATUS, stats, strongest, recomputeDepths, applyStanding, quoteCounts, settle } from "../../public/core.js";
+import { STATUS, stats, strongest, recomputeDepths, applyStanding, quoteCounts, settle, plainError } from "../../public/core.js";
 
 const hash = (v) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
@@ -484,7 +484,7 @@ export class Investigation {
       q.answer = q.deferred ? `Deferred to the next run (${q.deferred === "money" ? "spending" : "call"} limit)` : done?.answer || null;
     } catch (e) {
       q.status = "failed";
-      q.answer = String(e?.message || e).slice(0, 200);
+      q.answer = plainError(e?.message || e).slice(0, 200);
     }
     q.finishedAt = new Date().toISOString();
     this.emit("question-done", { question: q });
@@ -1591,7 +1591,7 @@ export class Investigation {
         await this.crossCheck(q, domain, owner, entries);
       } catch (e) {
         q.status = "not-checked";
-        q.answer = `Not checked: ${String(e?.message || e).slice(0, 160)}`;
+        q.answer = plainError(`Not checked: ${e?.message || e}`).slice(0, 180);
         this.emit("question-done", { question: q });
       }
     }

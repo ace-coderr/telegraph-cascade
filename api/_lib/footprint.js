@@ -299,11 +299,13 @@ export async function domainExposure({ domain, cascades = loadCascades(), env = 
   const anyChecked = enrichSummary.status === "checked" || dnsSummary.status === "checked";
   const providers = [...allProviders];
   const checkedAt = dnsSummary.checkedAt || enrichSummary.checkedAt || null;
+  const both = dnsSummary.status === "checked" && enrichSummary.status === "checked";
+  const looked = both ? "Checked live with two outside lookups." : "Checked live: one outside lookup answered and the other did not.";
   const note = !anyChecked
     ? "Neither domain check answered just now, so public DNS and service exposure is not checked, not an all-clear."
     : providers.length
-      ? "Checked live with two outside lookups. A shared provider is exposure to check, not evidence of a common attack."
-      : "Checked live in public DNS. No tracked provider on Cascade's saved maps matched; that is not an all-clear.";
+      ? `${looked} A shared provider is exposure to check, not evidence of a common attack.`
+      : `${both ? "Checked live in public DNS." : looked} No tracked provider on Cascade's saved maps matched; that is not an all-clear.`;
 
   return {
     dns: {

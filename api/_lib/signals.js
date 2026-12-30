@@ -9,6 +9,7 @@ import { computeBrierMetrics } from "./cascade-data.js";
 import { allowanceLeft } from "./telegraph.js";
 import { COST } from "./budget.js";
 import { settleShareForecasts, withShareForecasts } from "./forecasts.js";
+import { AI_ERROR, plainError } from "../../public/core.js";
 
 const filename = "cascade/stream-v1.json";
 const blank = () => ({ events: [], lastRun: null, ledger: CALIBRATION_LEDGER });
@@ -129,7 +130,7 @@ export async function readIndex(fetchPage = read) {
     } catch (e) {
       if (go === 1 && e?.message === "fetch failed") continue;
       const why = [e?.message || e, e?.cause?.code || e?.cause?.message].filter(Boolean).join(": ");
-      return { pages: null, error: `Page unreadable: the publisher refused or failed the direct read (${String(why).slice(0, 120)})` };
+      return { pages: null, error: `Page unreadable: the publisher refused or failed the direct read (${plainError(why).slice(0, 120)})` };
     }
   }
 }
@@ -180,6 +181,16 @@ export async function monitor() {
     lastRun: next.lastRun,
   };
 }
+// Readings stored by earlier runs may hold another service's raw error. It is made plain as they are read.
+export function plainEvent(value) {
+  if (Array.isArray(value)) return value.map(plainEvent);
+  if (!value || typeof value !== "object") return value;
+  const out = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, (k === "error" || k === "failed") && typeof v === "string" ? plainError(v) : plainEvent(v)]));
+  // The summary of a check that could not be made repeats why.
+  if (typeof value.failed === "string" && out.failed !== value.failed && typeof out.summary === "string") out.summary = out.summary.replace(value.failed, out.failed);
+  if (typeof out.previous === "string" && AI_ERROR.test(out.previous)) out.previous = "An earlier check could not be made.";
+  return out;
+}
 // Readers share one copy for 15 minutes, so page views do not use up the free plan's storage reads.
 let shared = { at: 0, value: null };
 async function readShared() {
@@ -192,7 +203,7 @@ export async function feed(offset = 0, withEpoch = true) {
   const regional = data.events
     .filter((e) => e.evaluation?.regions && e.evaluation.match && e.source.at > "2026-12-20")
     .sort((a, b) => b.source.at.localeCompare(a.source.at));
-  const events = data.events.slice(offset, offset + 40);
+  const events = plainEvent(data.events.slice(offset, offset + 40));
   // Forecasts recorded since the ledger was last stored are listed and counted with it.
   const ledger = withShareForecasts(data.ledger);
   return {
@@ -200,7 +211,7 @@ export async function feed(offset = 0, withEpoch = true) {
     lastRun: data.lastRun,
     checked: data.checked,
     indexRead: data.indexRead,
-    indexError: data.indexError || null,
+    indexError: data.indexError ? plainError(data.indexError) : null,
     regional,
     events,
     nextOffset: offset + events.length < data.events.length ? offset + events.length : null,

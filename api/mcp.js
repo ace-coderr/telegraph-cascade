@@ -16,7 +16,7 @@ import { detonate, refusal, asksNoMiner, targets, SCENARIOS } from "./_lib/deton
 import { addConditions } from "./_lib/conditions.js";
 import { footprint } from "./_lib/footprint.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
-import { pathTo, revenueCounts, conditional } from "../public/core.js";
+import { pathTo, revenueCounts, conditional, runFindings, runSummary, plainError } from "../public/core.js";
 import { checkReport } from "./_lib/assurance.js";
 
 const str = { type: "string" };
@@ -88,7 +88,7 @@ const TOOLS = [
   ["cascade_get_cascade", "Get one incident's consequence cascade: organisations, sectors, regulators, markets and providers with status, standing (consequence: a source says it was affected; possible: only a documented relationship), depth (consequences only), linkSteps, evidence, money and open questions. A regulator is never counted as affected: it has no standing or depth, and is owed a report only if conditions are met. as_of returns only what was published by that date. The summary lists 80 findings at a time and says when more are left.", { ...id, findingsOffset: { type: "integer", minimum: 0 }, as_of: { type: "string", description: "YYYY-MM-DD" }, detail: { type: "string", enum: ["summary", "full"] } }, ["incidentId"]],
   ["cascade_trace", "The chain of evidenced links from an incident's origin to one node, for example a supplier you depend on.", { ...id, nodeId: str }, ["incidentId", "nodeId"]],
   ["cascade_history", "Versions of a cascade and what changed between them. Earlier versions are kept.", id, ["incidentId"]],
-  ["cascade_run_investigation", "Run the autonomous investigation now (miners are asked through Telegraph when the server has a Telegraph key, otherwise at the miner's own endpoint) and return the new version and what changed. Takes up to a minute.", id, ["incidentId"]],
+  ["cascade_run_investigation", "Run the autonomous investigation now (miners are asked through Telegraph when the server has a Telegraph key, otherwise at the miner's own endpoint) and return the new version and what changed. A run that is not saved returns the saved map, why in kept, and thisRun: what the run found, which is not stored. Takes up to a minute.", id, ["incidentId"]],
   ["cascade_detonate", "Simulate a hypothetical disruption of a provider, organisation or infrastructure for 24, 168 or 720 hours under a best, baseline or worst scenario. Labelled simulation; dependants come from evidence.", { target: { type: "string", description: "Target id or name from cascade_detonate_targets" }, durationHours: { type: "number", enum: [24, 168, 720] }, scenario: { type: "string", enum: Object.keys(SCENARIOS) }, contract: { type: "string", description: "Optional contract terms to compute what is owed at each length" }, states: { ...arr, description: "For a power grid target: states where you operate, e.g. SA" }, backupHours: { type: "number", description: "For a power grid target: hours your backup power lasts, 0 to 720" } }, ["target"]],
   ["cascade_detonate_targets", "Targets that Detonate can simulate with evidence, and the scenario assumptions.", {}],
   ["cascade_footprint", "How cascades could reach your organisation: named suppliers or customers in a cascade, providers your domain shares with cascade organisations, regions or industries named in evidence, and grid events AEMO reported in the states where you operate.", { orgName: str, domain: str, suppliers: arr, customers: arr, states: arr, industries: arr, sociSectors: { type: "array", items: { type: "string" }, description: "Critical infrastructure sector ids, as named in the SOCI Act. Not legal advice." }, gridDate: { type: "string", description: "Market day to check for grid events, YYYY-MM-DD. Default: the last 24 hours" } }],
@@ -147,7 +147,10 @@ async function call(name, a, req) {
       if (!done.ran) return refused(done.message);
       const graph = done.value;
       const saved = await save(graph);
-      if (saved.kept) return { ...summary(saved.kept.map || graph), kept: saved.kept.reason, change: null };
+      if (saved.kept) {
+        const found = runFindings(saved.kept.map, graph, { reason: saved.kept.reason });
+        return { ...summary(saved.kept.map || graph), kept: saved.kept.reason, change: null, ...(found ? { thisRun: runSummary(found) } : {}) };
+      }
       return { ...summary(graph), change: saved.change };
     }
     case "cascade_detonate": {
@@ -232,6 +235,7 @@ export default async function handler(req, res) {
     const payload = await call(name, a, req);
     return reply(res, { jsonrpc: "2.0", id: rid, result: { content: [{ type: "text", text: JSON.stringify(payload, null, 1) }] } });
   } catch (e) {
-    return error(res, rid, e.code || -32000, String(e.message || "Tool failed").slice(0, 300));
+    // Our own refusals carry a code and are said as written. Anything else may be another service's raw error.
+    return error(res, rid, e.code || -32000, (typeof e.code === "number" ? String(e.message) : plainError(e.message || "Tool failed")).slice(0, 300));
   }
 }

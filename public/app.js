@@ -15,7 +15,8 @@ import { inShort, nearShort, nextSteps, tell, follow, watchWords, capitalNote } 
 import { ripplePanel, newRipple } from "./ripple-panel.js";
 import { rippleMap, aiName } from "./ripples.js";
 import { reportPanel } from "./report-panel.js";
-import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, companyNames, quoteCounts, VISITOR_SITUATIONS, regulator } from "./core.js";
+import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, companyNames, quoteCounts, VISITOR_SITUATIONS, regulator, settle, runFindings } from "./core.js";
+import { foundCard } from "./found-card.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
 const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {}, ledger: [] }, mcpEvidence: { mcp_investigations: [] } };
@@ -42,6 +43,8 @@ const state = {
   detonate: { target: null, hours: 168, scenario: "baseline", result: null, day: null, targets: null, contract: "", backup: "" },
   footprint: { input: normaliseProfile(getStorage("cascade-footprint-v3", {})), result: null, route: null, about: { text: "", domain: "", answers: {}, result: null, error: null, busy: false, run: 0, ripple: null, opened: new Set() } },
   live: { running: false, events: [], source: null },
+  // What the last run found, where that run was not saved. It lives in this visit only.
+  found: null,
   step: "live",
   mapOptions: false,
 };
@@ -619,10 +622,39 @@ function renderRight() {
   const now = [r, state.incidentId, state.selected].join("|");
   if (now !== shownNow) $("#scroll").scrollTop = 0;
   shownNow = now;
+  drawFound();
   drawStatus();
   renderFoot();
 }
 let shownNow = "";
+
+// What a run that was not saved found, above the saved map's details. It stays until it is closed, another incident is
+// opened or a new run is started. A company's inspector, a simulation and the visitor's own pages are about something
+// else, so it waits behind them.
+function drawFound() {
+  const f = state.found;
+  const show = !!f && f.id === state.incidentId && !state.selected && !simulating() && !["footprint", "calibration", "developers"].includes(state.route);
+  const box = $("#found");
+  box.hidden = !show;
+  if (!show) return box.replaceChildren();
+  f.seen = true;
+  // Built once, so a list the visitor opened stays open.
+  f.card ||= foundCard(f.data, incidentMeta(f.id)?.organisation, () => {
+    state.found = null;
+    drawFound();
+    $("#scroll").focus({ preventScroll: true });
+  });
+  if (box.firstChild !== f.card) box.replaceChildren(f.card);
+}
+// Brings the findings into view when they arrive: the button that was pressed is at the other end of the panel.
+function keepFound(id, data) {
+  state.found = data ? { id, data, seen: false, card: null } : null;
+  if (!data || state.incidentId !== id) return;
+  renderRight();
+  if ($("#found").hidden) return;
+  $("#scroll").scrollTop = 0;
+  sheet.open("half");
+}
 
 // What is being waited for, or why it did not come, pinned to the top of the panel. On a phone the result is below the
 // form and out of sight, so this is where the visitor learns that something is happening.
@@ -966,6 +998,7 @@ function runLive() {
   if (state.live.running || !state.incidentId) return;
   const id = state.incidentId;
   state.live = { running: true, events: [], source: null };
+  state.found = null;
   const working = { ...state.cascade, nodes: [...state.cascade.nodes.filter((n) => n.depth === 0)], links: [], findings: [], questions: [], calls: [] };
   let timer = null;
   let done = false;
@@ -1049,7 +1082,8 @@ function runLive() {
     state.live.named = id;
     const row = state.index?.incidents.find((i) => i.id === id);
     if (row) Object.assign(row, { stats: graph.stats, version: graph.version, generatedAt: graph.generatedAt });
-    if (state.incidentId === id) {
+    if (state.incidentId !== id) keepFound(id, result.found);
+    else {
       state.cascade = graph;
       // The incident list, the timeline and every node were drawn from the old map or the partial one.
       if (state.route === "live") renderLeft();
@@ -1057,7 +1091,8 @@ function runLive() {
       paint({ fit: true, reveal: false, redraw: true });
       renderRight();
       const added = change?.addedNodes?.length || 0;
-      toast(kept || limited ? state.live.notice : change?.first ? `Investigation complete: ${graph.stats.nodes} nodes` : `Investigation complete. ${added} new, ${change?.statusChanges?.length || 0} changed, ${change?.newFindings?.length || 0} new findings.`);
+      keepFound(id, result.found);
+      toast(result.found ? "This run was not saved. What it found is at the top of the panel." : kept || limited ? state.live.notice : change?.first ? `Investigation complete: ${graph.stats.nodes} nodes` : `Investigation complete. ${added} new, ${change?.statusChanges?.length || 0} changed, ${change?.newFindings?.length || 0} new findings.`);
     }
   });
   es.onerror = () => {
@@ -1069,9 +1104,14 @@ function runLive() {
       state.live.notice = `The run did not finish.${map ? ` Showing the map saved on ${date(map.generatedAt, true)}.` : " The last saved map is shown."}`;
       state.live.noticeFor = id;
       log("error", state.live.notice);
-      if (state.incidentId === id) state.cascade = map || state.cascade;
-      paint({ fit: false });
+      const here = state.incidentId === id;
+      if (here) state.cascade = map || state.cascade;
+      // The run has ended, so the whole saved map is brought back into view. Another incident is left as it is.
+      paint({ fit: here });
       renderRight();
+      const had = map ? runFindings(map, settle(working), { finished: false }) : null;
+      keepFound(id, had);
+      if (had && here) toast("The run did not finish. What had arrived is at the top of the panel.");
     }
   };
 }
@@ -1311,14 +1351,16 @@ function drawScenario() {
   const g = state.cascade;
   scenarioBox.replaceChildren(...[
     state.route !== "detonate" || !g ? null : simulating()
-      ? btn("btn outline", "Back to the real map", () => {
+      ? btn("btn outline", "Leave the simulation", () => {
           state.detonate.result = null;
           state.detonate.day = null;
           select(null);
           drawScenario();
           renderTimeline();
           paint();
-        }, icon("left", 15), `Back to the ${nameOf(g)} map`)
+          renderRight();
+          setTitle();
+        }, icon("left", 15), `Leave the ${state.detonate.result.target.name} simulation`)
       : scenarioPanel(g),
   ].filter(Boolean));
 }
@@ -1345,6 +1387,7 @@ async function runDetonate() {
     drawScenario();
     paint();
     renderRight();
+    setTitle();
     tide.surge();
     right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
     sheet.open("half");
@@ -2543,6 +2586,8 @@ document.addEventListener("click", (e) => closePopups(e.target), true);
 // ---------- boot ----------
 async function openIncident(id) {
   state.incidentId = id;
+  // Findings already seen belong to the incident they were about, and are let go when another one is opened.
+  if (state.found?.seen && state.found.id !== id) state.found = null;
   // The "you came from this incident" note belongs to that incident only.
   if (state.footprint.context && state.footprint.context.id !== id) state.footprint.context = null;
   state.cascade = null;
@@ -2590,9 +2635,13 @@ async function boot({ keepCascade = false } = {}) {
   renderRight();
   // My situation is a form over a blank map, so on a phone its sheet starts higher.
   if (state.route === "footprint" && sheet.snap === "peek") sheet.open("half");
-  // My situation is the visitor's own, so no company is named beside it.
-  const about = state.route === "footprint" ? "" : ` · ${incidentMeta(id)?.organisation || "Cascade"}`;
-  document.title = `${ROUTES[state.route].title}${about} | Telegraph Cascade`;
+  setTitle();
+}
+// The tab names what is on screen: the simulated failure while there is one, else the incident.
+// My situation is the visitor's own, so no company is named beside it.
+function setTitle() {
+  const what = simulating() ? state.detonate.result.target.name : incidentMeta(state.incidentId)?.organisation || "Cascade";
+  document.title = `${ROUTES[state.route].title}${state.route === "footprint" ? "" : ` · ${what}`} | Telegraph Cascade`;
 }
 
 buildRail();
