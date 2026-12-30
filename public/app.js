@@ -1640,7 +1640,7 @@ function footprintForm() {
 }
 
 // ---------- your own situation ----------
-const PRIVACY = `Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to ${VISITOR_SITUATIONS} times a day. All visitors share a daily total, so it can run out.`;
+const PRIVACY = `Your words go to two outside AI services and to Truvian's ABS tables service (#7052), so leave out names and anything private. It's free for you, up to ${VISITOR_SITUATIONS} times a day. All visitors share a daily total, so it can run out.`;
 // At least two letters in any language: punctuation, emoji and numbers alone cannot say what someone does.
 const hasWords = (text) => (String(text || "").match(/\p{L}/gu) || []).length >= 2;
 

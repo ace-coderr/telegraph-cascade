@@ -885,7 +885,7 @@ try {
     assert.equal(await page.getByLabel("What you do").inputValue(), pressed);
     assert.deepEqual(sent.slice(1), [{ text: pressed, answers: [] }], "one press, one request, the words alone");
     const form = await page.locator(".panel.left").innerText();
-    assert.match(form, /two outside AI services, so leave out names and anything private\. It's free for you, up to 6 times a day\. All visitors share a daily total, so it can run out\./);
+    assert.match(form, /two outside AI services and to Truvian's ABS tables service \(#7052\), so leave out names and anything private\. It's free for you, up to 6 times a day\. All visitors share a daily total, so it can run out\./);
     assert.doesNotMatch(form, /miners|#6763|DNS|test USDC/i);
     // A power cut with no sites chosen says what to do.
     await page.goto(`${base}/detonate`, { waitUntil: "domcontentloaded" });

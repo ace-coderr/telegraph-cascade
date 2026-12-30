@@ -77,9 +77,16 @@ export function readTables(data) {
   };
 }
 
+/** #7052 asks "What do you sell or do for work?" when the words name no industry. The answer is more of the person's
+ *  own words, so it is read with them rather than as an option. */
+export function tableText(text, answers = []) {
+  const more = answers.filter((a) => /^What do you sell or do for work\?$/i.test(String(a?.q || "").trim()) && typeof a.a === "string" && a.a.trim()).map((a) => a.a.trim());
+  return [text, ...more].join(". ");
+}
+
 /** Asks #7052 through Telegraph. The person's words go in the request body, never in a web address. */
 export async function tablesFor({ text, answers = [], env = process.env }) {
-  const payload = { text, ...tableAnswers(answers) };
+  const payload = { text: tableText(text, answers), ...tableAnswers(answers) };
   const r = await ask(MINERS.supplyChain, payload, { question: "What do the ABS input-output tables say this person relies on?", env, timeout: 12_000 });
   r.provenance.optional = true;
   let tables = null;
