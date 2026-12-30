@@ -769,9 +769,9 @@ try {
       if (w === 360 && theme === "light") {
         await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
         await settle(page);
-        // The sheet sits below the map; the list leads into the steps.
+        // The main screen opens the sheet higher, for the box and the examples; the map stays in view above it.
         const sheet = await page.locator("#sheet").boundingBox();
-        assert.ok(sheet.y > h * 0.5, "the map keeps most of the screen");
+        assert.ok(sheet.y > h * 0.35, "the map stays in view above the sheet");
         // Touching an icon in the bar shows its name above it, inside the screen.
         for (const [name, text] of [["Current hacks", "Current hacks"], ["Simulate", "Simulate"]]) {
           await page.locator("#rail .rail-steps").getByRole("link", { name }).dispatchEvent("pointerdown", { bubbles: true });
@@ -781,9 +781,9 @@ try {
           const [t, bar] = [await tip.boundingBox(), await page.locator("#rail").boundingBox()];
           assert.ok(t.y + t.height <= bar.y && t.x >= 0 && t.x + t.width <= w, "the name sits above its icon, on the screen");
         }
-        await page.getByRole("button", { name: "More" }).click();
+        await page.getByRole("button", { name: "More", exact: true }).click();
         for (const name of ["Replay by date", "Forecast scores", "For developers"]) assert.ok(await page.locator("#rail").getByRole("link", { name }).isVisible(), `${name} is in the phone menu`);
-        await page.getByRole("button", { name: "More" }).click();
+        await page.getByRole("button", { name: "More", exact: true }).click();
         await page.locator(".case", { hasText: "Yotpo" }).click();
         await page.waitForFunction(() => /Yotpo/.test(document.querySelector(".panel.right h1")?.textContent || ""), null, { timeout: 20000 });
         await page.locator(".sheet-grip").click();
@@ -867,7 +867,7 @@ try {
     assert.match(said, /AI services/);
     assert.doesNotMatch(said, /miner|#\d{4}/i);
     assert.deepEqual([sent.length, sent[0].text, sent[0].domain], [1, "I sell flowers in Geelong", undefined]);
-    // Before there is an answer the map is Australia alone, examples only fill the box, and the form is in plain words.
+    // Before there is an answer the map is Australia alone, an example runs with one press, and the form is in plain words.
     await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
     await page.getByLabel("What you do").waitFor();
     await page.waitForTimeout(900);
@@ -878,10 +878,12 @@ try {
     }
     assert.equal(await page.locator(".stage .node:not(.leaving)").count(), 0, "no company is on the map");
     const examples = page.locator(".examples button");
-    assert.equal(await examples.count(), 3);
+    assert.equal(await examples.count(), 4);
+    const pressed = await examples.nth(1).textContent();
     await examples.nth(1).click();
-    assert.equal(await page.getByLabel("What you do").inputValue(), await examples.nth(1).textContent());
-    assert.equal(sent.length, 1, "an example asks nothing by itself");
+    await page.waitForSelector(".brief.about", { timeout: 20000 });
+    assert.equal(await page.getByLabel("What you do").inputValue(), pressed);
+    assert.deepEqual(sent.slice(1), [{ text: pressed, answers: [] }], "one press, one request, the words alone");
     const form = await page.locator(".panel.left").innerText();
     assert.match(form, /two outside AI services, so leave out names and anything private\. It's free for you, up to 6 times a day\. All visitors share a daily total, so it can run out\./);
     assert.doesNotMatch(form, /miners|#6763|DNS|test USDC/i);
@@ -1008,7 +1010,7 @@ try {
     await seen();
     send();
     await page.waitForSelector(".brief.about");
-    // Simulate: the contract box is folded away, an example fills in the choices, and the wait and failure are seen.
+    // Simulate: the contract box is folded away, an example runs with one press, and the wait and failure are seen.
     let release;
     const simulated = new Promise((done) => (release = done));
     await page.route("**/api/detonate", async (r) => {
@@ -1022,10 +1024,9 @@ try {
     assert.equal(await page.locator(".contract-terms summary").innerText(), "Have a contract? Check what you'd be owed (optional)");
     assert.equal(await page.locator(".panel.left .examples button").count(), 5);
     await page.getByRole("button", { name: "Port of Melbourne closes for a month" }).tap();
+    await seen();
     assert.equal(await page.getByLabel("What fails").inputValue(), "infra:port-of-melbourne");
     assert.deepEqual(await page.locator('.panel.left .segment .seg[aria-pressed="true"]').filter({ hasText: /30 days|Worst/ }).allInnerTexts(), ["30 days", "Worst"]);
-    await page.getByRole("button", { name: "Run simulation" }).tap();
-    await seen();
     assert.match(await status.innerText(), /Running the simulation/);
     release();
     await status.getByRole("button", { name: "Try again" }).waitFor();
@@ -1214,6 +1215,250 @@ try {
     assert.equal(lines["au-yotpo-retail Worst case"], "Three are confirmed or named by a source. 20 more rest only on news reports, and this case includes them.");
     assert.equal(lines["au-woolworths-dc Best case"], "Two are confirmed or named by a source. One more rests only on an estimate by a named source, so this case leaves it out.");
     for (const key of ["au-woolworths-dc Baseline", "au-woolworths-dc Worst case", "au-home-affairs Baseline"]) assert.equal(lines[key], null, key);
+    await ctx.close();
+  }
+  // Every example on the main screen: its result in one press, one request at most, nothing of the visitor's sent with
+  // it, and Back returns. On a phone and a computer, in both themes.
+  for (const [w, h, mobile] of [[390, 844, true], [1440, 900, false]])
+    for (const theme of ["light", "dark"]) {
+      const where = `${w}x${h} ${theme}`;
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile, reducedMotion: "reduce", colorScheme: theme });
+      await ctx.addInitScript((t) => {
+        localStorage.setItem("cascade-theme", t);
+        localStorage.setItem("cascade-footprint-v3", JSON.stringify({ domain: "private.example.com.au", states: ["QLD"] }));
+      }, theme);
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (m) => m.type() === "error" && !/net::ERR|Failed to load resource/.test(m.text()) && errors.push(m.text()));
+      await page.route("https://**/*", (r) => r.abort());
+      const posts = [];
+      page.on("request", (r) => r.method() === "POST" && posts.push({ path: new URL(r.url()).pathname, body: r.postDataJSON() }));
+      await page.route("**/api/situation", (r) => r.fulfill({ json: situationReply(r.request().postDataJSON()) }));
+      await page.route("**/api/situation?*", (r) => r.fulfill({ json: { ok: false } }));
+      const flat = async (what) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector("#scroll").scrollWidth <= document.querySelector("#scroll").clientWidth + 1), `${where}: nothing scrolls sideways, ${what}`);
+      const clean = async (what) => {
+        await page.evaluate(axe);
+        assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations.map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))])), [], `${where}: ${what}`);
+      };
+      const home = async () => {
+        await page.waitForSelector(".try-chip");
+        assert.equal(new URL(page.url()).pathname, "/live");
+      };
+      await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
+      await home();
+      await page.waitForTimeout(1200);
+      // As the page opens, without scrolling: the title, the box and at least the first two examples, above the map.
+      const inView = await page.evaluate(() => {
+        const bottom = Math.min(document.querySelector("#step-foot").getBoundingClientRect().top, innerHeight);
+        const top = document.querySelector("#scroll").getBoundingClientRect().top;
+        const all = [".ask-home h1", ".ask-home textarea", ".try h2"].map((q) => document.querySelector(q)).concat([...document.querySelectorAll(".try-chip")].slice(0, 2));
+        return { hidden: all.filter((e) => e.getBoundingClientRect().top < top || e.getBoundingClientRect().bottom > bottom).map((e) => e.textContent), scrolled: document.querySelector("#scroll").scrollTop, sheet: document.querySelector("#sheet").getBoundingClientRect().top };
+      });
+      assert.deepEqual([inView.hidden, inView.scrolled], [[], 0], `${where}: in view as the page opens`);
+      if (mobile) {
+        assert.ok(inView.sheet > 250, `${where}: the map is still in view (the sheet starts at ${inView.sheet})`);
+        assert.ok(await page.locator("#rail .rail-steps a").first().isVisible());
+      }
+      if (process.env.CASCADE_SHOTS) await page.screenshot({ path: `${process.env.CASCADE_SHOTS}/main-${mobile ? "phone" : "computer"}-${theme}.png` });
+      assert.equal(await page.locator(".try-chip:visible").count(), 5);
+      const more = page.getByRole("button", { name: "More examples" });
+      assert.equal(await more.getAttribute("aria-expanded"), "false");
+      await more.click();
+      assert.equal(await page.locator(".try-chip:visible").count(), 12);
+      assert.equal(await page.getByRole("button", { name: "Fewer examples" }).getAttribute("aria-expanded"), "true");
+      await flat("all the examples");
+      await clean("the main screen with every example");
+      assert.deepEqual(posts, [], "opening the page asks for nothing");
+
+      // The visitor has a website, words of their own and an answer to a follow-up. None of it may go with an example.
+      await page.locator("#rail").getByRole("link", { name: "My situation" }).click();
+      await page.getByLabel("What you do").fill("I sell flowers in Geelong");
+      await page.getByLabel("Your website domain (optional)").fill("private.example.com.au");
+      await (mobile ? page.locator("#step-foot") : page.locator(".panel.left")).getByRole("button", { name: "Show what I depend on" }).click();
+      await page.waitForSelector(".brief.about");
+      await unfold(page);
+      await page.locator(".brief.about .chip.toggle").first().click();
+      await page.getByRole("button", { name: "Update with my answers" }).click();
+      await page.waitForFunction(() => document.querySelector(".brief.about"));
+      assert.equal(posts.at(-1).body.domain, "private.example.com.au");
+      assert.equal(posts.at(-1).body.answers.length, 1);
+      await page.locator("#rail .rail-steps a").first().click();
+      await home();
+
+      const chips = await page.locator(".try-chip").evaluateAll((all) => all.map((b) => ({ key: b.dataset.example, words: b.querySelector("span").textContent })));
+      assert.equal(chips.length, 12, "Fewer examples was remembered");
+      for (const chip of chips) {
+        const [kind] = chip.key.split(":");
+        const before = posts.length;
+        await page.locator(`.try-chip[data-example="${chip.key}"]`).click();
+        await page.locator("#used", { hasText: chip.words }).waitFor({ timeout: 20000 });
+        const path = new URL(page.url()).pathname;
+        if (kind === "mine") {
+          await page.locator(".brief.about .about-words", { hasText: chip.words }).waitFor({ timeout: 20000 });
+          assert.equal(path, "/footprint");
+          assert.deepEqual(posts.slice(before), [{ path: "/api/situation", body: { text: chip.words, answers: [] } }], `${where}: ${chip.words}`);
+          assert.equal(await page.getByLabel("Your website domain (optional)").inputValue(), "");
+          assert.match(await page.locator(".answer-made").innerText(), /^Answer made just now\.$/);
+        } else if (kind === "sim") {
+          await page.locator(".brief.sim").waitFor({ timeout: 45000 });
+          assert.equal(path, "/detonate");
+          assert.equal(posts.length, before + 1, `${where}: one request for ${chip.words}`);
+          const { body } = posts.at(-1);
+          assert.deepEqual([body.target, body.contract, body.states, body.domain], [chip.key.slice(4), "", undefined, undefined]);
+          assert.equal(await page.getByLabel("What fails").inputValue(), body.target);
+        } else {
+          assert.equal(path, `/${kind}`);
+          if (kind === "affected") await page.locator("#right h1", { hasText: /affected/ }).waitFor();
+          if (kind === "money") await page.locator("#right h1", { hasText: /\$180M/ }).waitFor();
+          if (kind === "providers") {
+            await page.locator("#right .companies").first().waitFor();
+            await page.waitForFunction(() => document.querySelector("#right .companies").getBoundingClientRect().top < document.querySelector("#step-foot").getBoundingClientRect().top);
+          }
+          assert.equal(posts.length, before, `${where}: ${chip.words} asks for nothing`);
+        }
+        assert.equal(await page.evaluate(() => document.activeElement.id), "used", `${where}: the words are announced after ${chip.words}`);
+        await flat(chip.words);
+        await page.waitForTimeout(450);
+        await page.goBack();
+        await home();
+      }
+
+      // A double tap runs once, for a situation and for a simulation.
+      for (const words of ["I run a small cafe in Hobart", "What if AWS Sydney fails for a week?"]) {
+        const before = posts.length;
+        await page.locator(".try-chip", { hasText: words }).dblclick();
+        await page.locator(words.startsWith("I") ? ".brief.about" : ".brief.sim").waitFor({ timeout: 45000 });
+        await page.waitForTimeout(800);
+        assert.equal(posts.length, before + 1, `${where}: a double tap on ${words} sends one request`);
+        if (words.startsWith("What")) await clean("an example's simulation");
+        await page.goBack();
+        await home();
+      }
+
+      // By keyboard: Enter runs it, and Back returns to the same chip.
+      const van = page.locator(".try-chip", { hasText: "Geelong" });
+      await van.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(".brief.about");
+      await clean("an example's answer");
+      await page.goBack();
+      await home();
+      await page.waitForFunction(() => /Geelong/.test(document.activeElement?.textContent || ""));
+      assert.equal(await page.getByLabel("Tell us what you do").inputValue(), "I sell flowers in Geelong", "what the visitor typed comes back, not the example");
+      assert.deepEqual(errors, [], `${where}: ${errors.join("; ")}`);
+      await ctx.close();
+    }
+  console.log("Main screen examples passed: every chip in one press, 1440x900 and 390x844, both themes");
+
+  // At today's limit: said once, with the examples that need no run. A saved answer shows its age and pays for nothing.
+  for (const [w, h, mobile] of [[390, 844, true], [1440, 900, false]])
+    for (const theme of ["light", "dark"]) {
+      const where = `${w}x${h} ${theme}`;
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile, reducedMotion: "reduce", colorScheme: theme });
+      await ctx.addInitScript((t) => localStorage.setItem("cascade-theme", t), theme);
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (m) => m.type() === "error" && !/net::ERR|Failed to load resource/.test(m.text()) && errors.push(m.text()));
+      await page.route("https://**/*", (r) => r.abort());
+      const limit = "The site's limit of 30 paid runs a day, for all visitors together, is reached. The count resets at 00:00 UTC.";
+      let answered = false;
+      const near = [];
+      await page.route("**/api/situation", (r) => r.fulfill(answered ? { json: { ...situationReply(r.request().postDataJSON()), states: ["TAS"], reusedAt: "2026-12-29T03:04:05.000Z" } } : { status: 429, json: { ok: false, limited: limit } }));
+      await page.route("**/api/situation?*", (r) => (near.push(new URL(r.request().url()).search), r.fulfill({ json: { ok: false } })));
+      await page.route("**/api/detonate", (r) => (r.request().method() === "POST" && !r.request().postDataJSON().target.startsWith("grid:") ? r.fulfill({ status: 429, json: { ok: false, limited: limit } }) : r.continue()));
+      const once = async () => {
+        const all = await page.evaluate(() => document.body.innerText);
+        assert.equal(all.split("limit of 30 paid runs").length - 1, 1, `${where}: the limit is said once`);
+      };
+      const status = page.locator("#ask-status");
+      for (const words of ["I run a small cafe in Hobart", "What if AWS Sydney fails for a week?"]) {
+        await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
+        await page.locator(".try-chip", { hasText: words }).click();
+        await status.getByText("These need no run").waitFor({ timeout: 20000 });
+        await status.locator(".try-chip", { hasText: "Victoria" }).waitFor();
+        assert.match(await status.innerText(), /This example has no saved answer, so it can't run now\. The site's limit of 30 paid runs/);
+        assert.deepEqual(await status.locator(".try-chip > span:not(.sr-only)").allInnerTexts(), ["Who did the Woolworths hack reach?", "What has the Woolworths hack cost?", "What if the Victoria power grid fails where you work?"]);
+        assert.equal(await status.getByRole("button", { name: "Try again" }).count(), 0);
+        await once();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.evaluate(axe);
+        assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations.map((v) => v.id)), [], `${where}: the limit message`);
+        if (process.env.CASCADE_SHOTS && words.startsWith("I")) await page.screenshot({ path: `${process.env.CASCADE_SHOTS}/limit-${mobile ? "phone" : "computer"}-${theme}.png` });
+      }
+      // Each of the three works from there.
+      await page.waitForTimeout(450);
+      await status.locator(".try-chip", { hasText: "Victoria" }).click();
+      await page.locator(".brief.sim", { hasText: "Your sites in VIC" }).waitFor({ timeout: 45000 });
+      assert.ok(await status.isHidden());
+      await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
+      await page.locator(".try-chip", { hasText: "cafe" }).click();
+      await status.locator(".try-chip", { hasText: "cost" }).waitFor();
+      await page.waitForTimeout(450);
+      await status.locator(".try-chip", { hasText: "cost" }).click();
+      await page.locator("#right h1", { hasText: /\$180M/ }).waitFor();
+      assert.ok(await status.isHidden());
+
+      // The visitor's own words at the limit get the reason alone, as before.
+      await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
+      await page.getByLabel("Tell us what you do").fill("I sell flowers in Geelong");
+      await (mobile ? page.locator("#step-foot") : page.locator(".ask-home")).getByRole("button", { name: "See what could affect me" }).click();
+      await status.getByText("limit of 30 paid runs").waitFor();
+      assert.equal(await status.innerText(), limit);
+
+      // A saved answer says when it was made, and what is read beside it is only what is already saved.
+      answered = true;
+      near.length = 0;
+      await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
+      await page.locator(".try-chip", { hasText: "cafe" }).click();
+      await page.locator(".answer-made", { hasText: "Saved answer, made 29 Dec at 03:04 UTC." }).waitFor({ timeout: 20000 });
+      await page.waitForTimeout(500);
+      assert.ok(near.length && near.every((q) => q.includes("kept=1")), `${where}: ${near.join(" ")}`);
+
+      // Investigate now, refused for the day.
+      await page.route(/\/api\/cascade\?.*live=1/, (r) => r.fulfill({ status: 200, contentType: "text/event-stream", body: sse("hello", { transport: "direct-endpoint" }) + sse("result", { graph: held, limited: limit }) }));
+      await page.goto(`${base}/providers?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+      await settle(page);
+      await page.getByRole("button", { name: "Investigate now" }).click();
+      await page.locator(".run-notice").waitFor({ timeout: 20000 });
+      await page.waitForTimeout(500);
+      await once();
+      assert.ok(await page.locator(".toast").isHidden());
+      assert.deepEqual(errors, [], `${where}: ${errors.join("; ")}`);
+      await ctx.close();
+    }
+  console.log("Limit and saved-example journeys passed: 1440x900 and 390x844, both themes");
+
+  // An example whose target is missing is not shown, and no choice in "What fails" is cut off.
+  for (const [w, h] of [[360, 640], [390, 844], [1440, 900]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: w < 900, hasTouch: w < 900 });
+    const page = await ctx.newPage();
+    await page.route("https://**/*", (r) => r.abort());
+    await page.route("**/api/detonate", async (r) => {
+      const res = await r.fetch();
+      const j = await res.json();
+      j.targets = j.targets.filter((t) => t.id !== "provider:aws-sydney");
+      await r.fulfill({ response: res, json: j });
+    });
+    await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
+    await page.locator(".try-chip", { hasText: "cost" }).waitFor();
+    await page.waitForFunction(() => ![...document.querySelectorAll(".try-chip")].some((b) => /AWS/.test(b.textContent)));
+    await page.unroute("**/api/detonate");
+    await page.goto(`${base}/detonate`, { waitUntil: "domcontentloaded" });
+    const box = page.getByLabel("What fails");
+    await box.waitFor();
+    const cut = await box.evaluate((s) => {
+      const draw = document.createElement("canvas").getContext("2d");
+      const style = getComputedStyle(s);
+      draw.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      // The arrow takes about 24px inside the box.
+      const room = s.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24;
+      return [...s.options].filter((o) => draw.measureText(o.textContent).width > room).map((o) => o.textContent);
+    });
+    assert.deepEqual(cut, [], `${w}px: every choice fits its box`);
+    await box.selectOption("provider:aws-sydney");
+    assert.match(await page.locator(".used-by").innerText(), /^Used by \d+ organisations on our maps\.$/);
     await ctx.close();
   }
   assert.deepEqual([...printed], [], "no page prints null, undefined or NaN");

@@ -41,7 +41,7 @@ async function handle(req, res) {
   } catch {
     return send(res, { ok: false, error: "Invalid request" }, 400);
   }
-  const { target, durationHours = 168, scenario = "baseline", contract = "", states = [], backupHours = 0 } = body;
+  const { target, durationHours = 168, scenario = "baseline", contract = "", states = [], backupHours = 0, kept = false } = body;
   if (typeof target !== "string" || target.length > 80 || (contract && typeof contract !== "string"))
     return send(res, { ok: false, error: "target must be a string of at most 80 characters" }, 400);
   if (![24, 168, 720].includes(Number(durationHours)) || !SCENARIOS[scenario])
@@ -53,9 +53,11 @@ async function handle(req, res) {
   if (why) return send(res, { ok: false, error: why }, 400);
   try {
     const run = () => detonate({ target, durationHours: Number(durationHours), scenario, contract: String(contract || "").slice(0, 2000), states, backupHours: Number(backupHours) });
-    const done = asksNoMiner({ target, contract }) ? { ran: true, value: await run() } : await withBudget(COST.detonate, run);
+    const free = asksNoMiner({ target, contract });
+    const done = free ? { ran: true, value: await run() } : await withBudget(COST.detonate, run);
     if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
-    return send(res, { ok: true, result: await addConditions(done.value) });
+    // `kept`, which the free example sends, shows only a price and storm reading already saved.
+    return send(res, { ok: true, result: await addConditions(done.value, process.env, { keptOnly: free && kept === true }) });
   } catch (e) {
     return send(res, { ok: false, error: plainError(e.message || e).slice(0, 200) }, 400);
   }

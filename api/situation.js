@@ -9,7 +9,7 @@ import { input, send } from "./_lib/io.js";
 import { COST, VISITOR_SITUATIONS, WRITES, withBudget } from "./_lib/budget.js";
 import { nearby, townIn } from "./_lib/conditions.js";
 import { visitorOf } from "./_lib/limits.js";
-import { answeredBefore, idOf, recall, remember } from "./_lib/saved-answers.js";
+import { answeredBefore, idOf, keptAs, recall, remember } from "./_lib/saved-answers.js";
 
 export const config = { maxDuration: 45 };
 
@@ -45,11 +45,12 @@ async function handle(req, res) {
   const query = new URL(req.url, "http://x").searchParams;
   // GET ?near=SA&place=Mount%20Gambier : what to watch there now. Kept for hours and shared, so it is rarely paid for.
   // `place` is a town from a fixed list. What the person wrote is never put in an address, where it could be logged.
+  // With `kept`, which a saved example answer asks for, only what is already saved is read and nothing is paid.
   if (req.method === "GET" && query.has("near")) {
-    const now = await nearby(query.get("near").toUpperCase(), (query.get("place") || "").slice(0, 40));
+    const now = await nearby(query.get("near").toUpperCase(), (query.get("place") || "").slice(0, 40), process.env, { keptOnly: query.has("kept") });
     return now ? send(res, { ok: true, now }) : send(res, { ok: false, error: "Give an Australian state or territory, such as SA." }, 400);
   }
-  if (req.method !== "POST") return send(res, { ok: true, usage: `POST { text: what you do, in your own words (5 to 300 characters), answers?: [{ q, a }], domain?: website domain }. Asks two miners, AEMO notices and port wait where relevant, recent incident news (#6762) for a named carrier, host or supplier outside saved maps, and optional domain checks via Countersign Enrich (#6763) and SkyClaim DNS (#6769): up to 0.06 test USDC (0.08 with a domain). Up to ${VISITOR_SITUATIONS} new questions a day for each visitor; the same question within three hours is answered from what was saved.` });
+  if (req.method !== "POST") return send(res, { ok: true, usage: `POST { text: what you do, in your own words (5 to 300 characters), answers?: [{ q, a }], domain?: website domain }. Asks two miners, AEMO notices and port wait where relevant, recent incident news (#6762) for a named carrier, host or supplier outside saved maps, and optional domain checks via Countersign Enrich (#6763) and SkyClaim DNS (#6769): up to 0.06 test USDC (0.08 with a domain). Up to ${VISITOR_SITUATIONS} new questions a day for each visitor; the same question within three hours is answered from what was saved, and the page's example sentences within a day.` });
   let b;
   try {
     b = await input(req);
@@ -71,7 +72,7 @@ async function handle(req, res) {
   // A question already answered in the last few hours is shown again: nothing is paid and no run is used.
   const kept = await recall(asked);
   if (kept) return send(res, { ok: true, ...kept });
-  const id = idOf(asked);
+  const id = keptAs(asked);
   if (!asking.has(id)) asking.set(id, paidFor(req, asked).finally(() => asking.delete(id)));
   const done = await asking.get(id);
   if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);

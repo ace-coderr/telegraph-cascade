@@ -112,8 +112,11 @@ const isWeekly = (m) => /(per|a|each|every) week|weekly/i.test(m.measure || "");
 const surest = (a, b) => (b.m.basis === "confirmed") - (a.m.basis === "confirmed") || (a.n.depth ?? 9) - (b.n.depth ?? 9) || b.m.high - a.m.high;
 export const weeklyLoss = (g) => amounts(g, -1).find(({ n, m }) => n.depth === 0 && isWeekly(m)) || null;
 
+/** The loss the Loss step leads with, or undefined where no source has published one. */
+export const publishedLoss = (g) => amounts(g, -1).filter(({ m }) => !isWeekly(m)).sort(surest)[0];
+
 export function moneyHead(g, meta) {
-  const [top] = amounts(g, -1).filter(({ m }) => !isWeekly(m)).sort(surest);
+  const top = publishedLoss(g);
   if (!top) return head(`No one has published a loss for ${nameOf(g)} yet`, "Cascade shows an amount only when a source states it, so it does not guess one here. That does not mean that nothing was lost.");
   const what = /sales/i.test(top.m.measure) ? "lost sales" : /earnings|ebit|profit/i.test(top.m.measure) ? "lost earnings" : "losses";
   const title = top.m.basis === "confirmed" ? `${top.n.name} has reported ${range(top.m)} in ${what}` : `${top.n.name} may have ${range(top.m)} in ${what}`;
