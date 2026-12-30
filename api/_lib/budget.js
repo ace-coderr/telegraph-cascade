@@ -25,7 +25,8 @@ export const FREE_RETRIES = 2;
 // day, so everything else stops at 1,300 a month, counted as each request is set aside: 30 is for a busy day, not all.
 export const MONTH_WRITES = 1300;
 /** Writes one request may cause: the count twice, and what it saves. */
-export const WRITES = { other: 2, conditions: 3, situation: 4, map: 7 };
+// `example` is on top of the run's own: a built-in example's file is marked before the run and written after it.
+export const WRITES = { other: 2, conditions: 3, situation: 4, map: 7, example: 2 };
 /** The most the daily job takes, so that a higher daily limit is room for visitors and not more notice checks. */
 export const JOB_MOST = 1;
 /** The most one request to each of these may cost. */

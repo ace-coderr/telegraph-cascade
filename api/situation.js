@@ -2,22 +2,24 @@
 // Added in the community continuation, December 2026. See CHANGES.md.
 // POST /api/situation { text: "I sell strawberries at a roadside stand", answers?: [{ q, a }], domain?: "example.com.au" }
 // What the person relies on and who relies on them, asked live of two miners, beside what is on record, sourced delays and public DNS.
-import { withDeadline } from "./_lib/telegraph.js";
+import { transport, withDeadline } from "./_lib/telegraph.js";
 import { hasWords, situation, statesIn } from "./_lib/situation.js";
 import { cleanDomain } from "./_lib/footprint.js";
 import { input, send } from "./_lib/io.js";
-import { COST, VISITOR_SITUATIONS, WRITES, withBudget } from "./_lib/budget.js";
+import { COST, VISITOR_SITUATIONS, WRITES, whyNot, withBudget } from "./_lib/budget.js";
 import { nearby, townIn } from "./_lib/conditions.js";
 import { visitorOf } from "./_lib/limits.js";
-import { answeredBefore, idOf, keptAs, recall, remember } from "./_lib/saved-answers.js";
+import { answeredBefore, exampleStore, idOf, keptAs, recall, remember } from "./_lib/saved-answers.js";
+import { keptExample } from "./_lib/example-runs.js";
+import { isExample } from "../public/examples.js";
 
 export const config = { maxDuration: 45 };
 
 // The same question sent again while it is still being answered waits for that answer and is not paid for twice.
 const asking = new Map();
 
-/** Asks, within one sum set aside: the two miners, and the storm risk and price the page will read next. */
-async function paidFor(req, asked) {
+/** What one question may cost, and whose run it is. */
+async function planFor(req, asked) {
   const { text, answers, domain } = asked;
   const said = [text, ...answers.map((a) => a.a)];
   const states = statesIn(said.join(". "));
@@ -26,6 +28,13 @@ async function paidFor(req, asked) {
   // Answers to the follow-ups on words already answered do not use one of the visitor's runs. The money still counts.
   const first = { text, answers: [], domain };
   const followUp = answers.length && (await answeredBefore(first)) ? idOf(first) : null;
+  const writes = WRITES.situation + (isExample(asked) ? WRITES.example : 0);
+  return { said, states, cost, options: { visitor, followUp, writes } };
+}
+
+/** Asks, within one sum set aside: the two miners, and the storm risk and price the page will read next. */
+async function paidFor(req, asked) {
+  const { said, states, cost, options } = await planFor(req, asked);
   return withBudget(
     cost,
     async () => {
@@ -33,13 +42,33 @@ async function paidFor(req, asked) {
         situation(asked),
         states.length ? nearby(states[0], townIn(states[0], said.join(" ")) || "", process.env, { within: true }).catch(() => null) : null,
       ]);
-      if (found.ok) await remember(asked, found);
+      // An example's answer is written by the store that decides whether it is better than the one already kept.
+      if (found.ok && !isExample(asked)) await remember(asked, found);
       return found;
     },
     process.env,
-    { visitor, followUp, writes: WRITES.situation, unanswered: (found) => !found.ok },
+    { ...options, unanswered: (found) => !found.ok },
   );
 }
+
+const answered = (result) => (result.heard || []).filter((h) => h.usable).length;
+/** An example's answer, saved or new. See example-runs.js for when each is used. */
+const example = (req, asked) =>
+  keptExample({
+    ...exampleStore(asked),
+    env: process.env,
+    blocked: async () => {
+      const { cost, options } = await planFor(req, asked);
+      return whyNot(cost, process.env, options);
+    },
+    run: async () => {
+      const done = await paidFor(req, asked);
+      return done.ran ? { value: done.value, ok: done.value.ok } : { refused: done.message };
+    },
+    worse: (value, saved) => answered(value) < answered(saved),
+  });
+// Past a day, what was true when it was read may not be now, so it is left out of an older answer.
+const withoutNow = (result, why) => ({ ...result, grid: null, gridRoutes: [], delays: {}, news: null, older: why });
 
 async function handle(req, res) {
   const query = new URL(req.url, "http://x").searchParams;
@@ -50,7 +79,7 @@ async function handle(req, res) {
     const now = await nearby(query.get("near").toUpperCase(), (query.get("place") || "").slice(0, 40), process.env, { keptOnly: query.has("kept") });
     return now ? send(res, { ok: true, now }) : send(res, { ok: false, error: "Give an Australian state or territory, such as SA." }, 400);
   }
-  if (req.method !== "POST") return send(res, { ok: true, usage: `POST { text: what you do, in your own words (5 to 300 characters), answers?: [{ q, a }], domain?: website domain }. Asks two miners, AEMO notices and port wait where relevant, recent incident news (#6762) for a named carrier, host or supplier outside saved maps, and optional domain checks via Countersign Enrich (#6763) and SkyClaim DNS (#6769): up to 0.06 test USDC (0.08 with a domain). Up to ${VISITOR_SITUATIONS} new questions a day for each visitor; the same question within three hours is answered from what was saved, and the page's example sentences within a day.` });
+  if (req.method !== "POST") return send(res, { ok: true, usage: `POST { text: what you do, in your own words (5 to 300 characters), answers?: [{ q, a }], domain?: website domain }. Asks two miners, AEMO notices and port wait where relevant, recent incident news (#6762) for a named carrier, host or supplier outside saved maps, and optional domain checks via Countersign Enrich (#6763) and SkyClaim DNS (#6769): up to 0.06 test USDC (0.08 with a domain). Up to ${VISITOR_SITUATIONS} new questions a day for each visitor; the same question within three hours is answered from what was saved. The page's example sentences are answered from what was saved for a day, and from the last saved answer for up to a week when a new run is refused or does not work.` });
   let b;
   try {
     b = await input(req);
@@ -69,6 +98,12 @@ async function handle(req, res) {
   if (rawDomain && !domain) return send(res, { ok: false, error: "Enter a website domain like example.com.au, or leave it blank." }, 400);
   const answers = (Array.isArray(b.answers) ? b.answers.filter((a) => a && typeof a.q === "string" && typeof a.a === "string").slice(0, 4) : []).map((a) => ({ q: a.q.slice(0, 120), a: a.a.slice(0, 80) }));
   const asked = { text, answers, domain };
+  if (isExample(asked)) {
+    const got = await example(req, asked);
+    if (got.refused) return send(res, { ok: false, limited: got.refused, error: got.refused }, 429);
+    if (got.result && !got.isNew) return send(res, { ...(got.why ? withoutNow(got.result, got.why) : got.result), ok: true });
+    return reply(res, got.result || got.value, vague);
+  }
   // A question already answered in the last few hours is shown again: nothing is paid and no run is used.
   const kept = await recall(asked);
   if (kept) return send(res, { ok: true, ...kept });
@@ -76,8 +111,13 @@ async function handle(req, res) {
   if (!asking.has(id)) asking.set(id, paidFor(req, asked).finally(() => asking.delete(id)));
   const done = await asking.get(id);
   if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
-  const { ok, unclear, ...rest } = done.value;
+  return reply(res, done.value, vague);
+}
+/** What a run that was just made is answered with. */
+function reply(res, value, vague) {
+  if (!value) return send(res, { ok: false, error: "That run did not work. Try again in a minute." }, 502);
+  const { ok, unclear, ...rest } = value;
   if (unclear) return send(res, { ok: false, limited: vague, error: vague }, 422);
-  send(res, ok ? { ok, ...rest } : { ok, error: "Neither AI service gave an answer that could be read. Try again in a minute.", ...rest }, ok ? 200 : 502);
+  send(res, ok ? { ok, ...rest } : { ok, error: `Neither ${transport().startsWith("telegraph") ? "Telegraph" : "AI"} service gave an answer that could be read. Try again in a minute.`, ...rest }, ok ? 200 : 502);
 }
 export default (req, res) => withDeadline(38_000, () => handle(req, res));

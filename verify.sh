@@ -24,7 +24,7 @@ node --test tools/telegraph.test.mjs tools/cascade.test.mjs tools/signals.test.m
 node --test tools/ripples.test.mjs tools/assurance.test.mjs tools/simulate-examples.test.mjs
 
 echo "[4/6] REST, replay, Detonate, Footprint, MCP and webhooks"
-node --test tools/conditions.test.mjs tools/next.test.mjs tools/chain.test.mjs tools/inputs.test.mjs
+node --test tools/conditions.test.mjs tools/next.test.mjs tools/chain.test.mjs tools/inputs.test.mjs tools/example-runs.test.mjs
 if [[ "${CASCADE_OFFLINE:-0}" == "1" ]]; then node tools/test_api.mjs; else CASCADE_LIVE=1 node tools/test_api.mjs; fi
 
 echo "[5/6] Every saved finding has a question, a status and a source or a stated method"

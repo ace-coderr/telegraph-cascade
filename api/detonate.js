@@ -8,7 +8,9 @@ import { withDeadline } from "./_lib/telegraph.js";
 import { detonate, refusal, asksNoMiner, targets, referenceLags, SCENARIOS, ruleFor } from "./_lib/detonate.js";
 import { input, send } from "./_lib/io.js";
 import { covered, recovery } from "./_lib/recovery.js";
-import { COST, withBudget } from "./_lib/budget.js";
+import { COST, WRITES, paid, whyNot, withBudget } from "./_lib/budget.js";
+import { keptExample } from "./_lib/example-runs.js";
+import { builtInExample, datedSim } from "./_lib/example-sims.js";
 import { addConditions } from "./_lib/conditions.js";
 import { plainError } from "../public/core.js";
 
@@ -41,7 +43,7 @@ async function handle(req, res) {
   } catch {
     return send(res, { ok: false, error: "Invalid request" }, 400);
   }
-  const { target, durationHours = 168, scenario = "baseline", contract = "", states = [], backupHours = 0, kept = false } = body;
+  const { target, durationHours = 168, scenario = "baseline", contract = "", states = [], backupHours = 0, kept = false, example = false } = body;
   if (typeof target !== "string" || target.length > 80 || (contract && typeof contract !== "string"))
     return send(res, { ok: false, error: "target must be a string of at most 80 characters" }, 400);
   if (![24, 168, 720].includes(Number(durationHours)) || !SCENARIOS[scenario])
@@ -54,6 +56,9 @@ async function handle(req, res) {
   try {
     const run = () => detonate({ target, durationHours: Number(durationHours), scenario, contract: String(contract || "").slice(0, 2000), states, backupHours: Number(backupHours) });
     const free = asksNoMiner({ target, contract });
+    // A pressed example keeps what it found. A visitor's own run, with the same choices or others, is never saved.
+    const name = example === true && !free && paid() && builtInExample({ target, durationHours, scenario, contract, states, backupHours });
+    if (name) return sendExample(res, await keptRun(name, run));
     const done = free ? { ran: true, value: await run() } : await withBudget(COST.detonate, run);
     if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
     // `kept`, which the free example sends, shows only a price and storm reading already saved.
@@ -61,5 +66,24 @@ async function handle(req, res) {
   } catch (e) {
     return send(res, { ok: false, error: plainError(e.message || e).slice(0, 200) }, 400);
   }
+}
+const unanswered = (graph) => graph.calls.filter((c) => c.ok === false).length;
+const keptRun = (name, run) =>
+  keptExample({
+    name,
+    env: process.env,
+    open: (stored) => stored.result || null,
+    seal: (result) => ({ result }),
+    blocked: () => whyNot(COST.detonate, process.env, { writes: WRITES.other + WRITES.example }),
+    run: async () => {
+      const done = await withBudget(COST.detonate, run, process.env, { writes: WRITES.other + WRITES.example });
+      return done.ran ? { value: done.value, ok: unanswered(done.value) < done.value.calls.length } : { refused: done.message };
+    },
+    worse: (value, saved) => unanswered(value) > unanswered(saved),
+  });
+function sendExample(res, got) {
+  if (got.refused) return send(res, { ok: false, limited: got.refused, error: got.refused }, 429);
+  if (got.result) return send(res, { ok: true, result: datedSim(got.result, got) });
+  return got.value ? send(res, { ok: true, result: got.value }) : send(res, { ok: false, error: "That run did not work. Try again in a minute." }, 502);
 }
 export default (req, res) => withDeadline(50_000, () => handle(req, res));

@@ -5,13 +5,14 @@
 import { el, div, btn, details, link, request } from "./ui.js";
 import { callCard } from "./panels.js";
 import { reports } from "./assurance.js";
+import { service, aService } from "./words.js";
 
 const runs = new Map();
 const picked = new Map();
 const headings = {
-  passage: "An AI service found a matching passage. Compare it with the original.",
-  conflict: "An AI service reports a conflict. Read both sources before relying on this.",
-  unresolved: "An AI service could not confirm this report. That does not mean it is false.",
+  passage: () => `${aService()} found a matching passage. Compare it with the original.`,
+  conflict: () => `${aService()} reports a conflict. Read both sources before relying on this.`,
+  unresolved: () => `${aService()} could not confirm this report. That does not mean it is false.`,
   unavailable: "No usable evidence check came back.",
 };
 const verdicts = {
@@ -25,13 +26,13 @@ function outcome(r) {
   const w = r.wording || {};
   return div(
     "report-out",
-    el("strong", "", headings[rec.status] || headings.unavailable),
+    el("strong", "", typeof headings[rec.status] === "function" ? headings[rec.status]() : headings.unavailable),
     rec.quote ? el("blockquote", "", rec.quote) : null,
     rec.url ? link(rec.url, "Passage found") : null,
     rec.url && rec.sameSource ? el("small", "muted", "Same source, not independent confirmation.") : null,
     rec.url && !rec.sameSource ? el("small", "muted", "A different page from the original. Read both before relying on this.") : null,
     rec.date ? el("small", "muted", "Source publication: " + rec.date) : null,
-    el("strong", "", typeof w.score === "number" ? `A second AI service scored the wording ${w.score}/10` : "No usable wording check came back."),
+    el("strong", "", typeof w.score === "number" ? `A second ${service()} scored the wording ${w.score}/10` : "No usable wording check came back."),
     w.status && w.status !== "unavailable" ? el("small", "muted", verdicts[w.status] || "") : null,
     el("small", "muted", "This is not a probability or a check of the facts."),
     details(
