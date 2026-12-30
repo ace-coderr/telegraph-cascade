@@ -180,7 +180,7 @@ export async function request(url, body, timeout = 24000) {
       : {}),
   });
   // A refusal for the day's limit carries the reason to show.
-  if ([422, 429].includes(r.status)) throw Object.assign(Error(`Request failed (${r.status})`), { limited: (await r.json().catch(() => null))?.limited });
+  if ([422, 429].includes(r.status)) throw Object.assign(Error(`Request failed (${r.status})`), { limited: (await r.json().catch(() => null))?.limited, status: r.status });
   if (!r.ok || !r.headers.get("content-type")?.includes("json")) {
     // A refused input also carries its plain reason, so the page can show that instead of a generic error.
     const body = await r.json().catch(() => null);

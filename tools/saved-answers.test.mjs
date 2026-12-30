@@ -12,7 +12,7 @@ globalThis.answersBlob = {
 };
 const fake = "data:text/javascript,export const get=(...a)=>globalThis.answersBlob.get(...a);export const put=(...a)=>globalThis.answersBlob.put(...a);export const head=(...a)=>globalThis.answersBlob.head(...a);";
 registerHooks({ resolve: (spec, context, next) => (spec === "@vercel/blob" ? { url: fake, shortCircuit: true } : next(spec, context)) });
-const { recall, remember, forget, KEPT_FOR, PARTIAL_FOR } = await import("../api/_lib/saved-answers.js");
+const { recall, remember, forget, KEPT_FOR, PARTIAL_FOR, EXAMPLE_KEPT_FOR } = await import("../api/_lib/saved-answers.js");
 
 const env = { BLOB_READ_WRITE_TOKEN: "local-test-only", CRON_SECRET: "test-only" };
 const asked = { text: "I am Jane Citizen and I sell flowers in Geelong", answers: [{ q: "Which state?", a: "VIC" }], domain: "janeflowers.example.com.au" };
@@ -184,4 +184,121 @@ test("An answer saved under another prompt or form is not given back, and follow
   assert.equal(named(question), `cascade/answers/${idOf(asked, env)}.json`);
   assert.match(VERSION, /^\d+-[a-f0-9]{8}$/);
   assert.ok(promptFor("?").length > 100);
+});
+
+const EXAMPLE = "I run a small cafe in Hobart";
+const example = { text: EXAMPLE, answers: [], domain: "" };
+
+test("An example sentence keeps its readable answer for 24 hours, full or partial", async () => {
+  const at = Date.now();
+  for (const usable of [true, false]) {
+    files.clear();
+    await remember(example, result(usable), env, at);
+    const late = await recall(example, env, at + EXAMPLE_KEPT_FOR - 1);
+    assert.equal(late.reusedAt, new Date(at).toISOString(), "and it says when it was made");
+    assert.equal(await recall(example, env, at + EXAMPLE_KEPT_FOR), null);
+  }
+  assert.equal(EXAMPLE_KEPT_FOR, 24 * 3_600_000);
+});
+
+test("The 24 hours are for the exact sentence alone: a visitor's own words keep their usual hours", async () => {
+  const at = Date.now();
+  const own = [
+    { ...example, text: "i run a small cafe in hobart." },
+    { ...example, text: "I run a small cafe in Launceston" },
+    { ...example, domain: "cafe.example.com.au" },
+    { ...example, answers: [{ q: "Which state?", a: "TAS" }] },
+  ];
+  for (const asked of own) {
+    for (const [usable, kept] of [[true, KEPT_FOR], [false, PARTIAL_FOR]]) {
+      files.clear();
+      await remember(asked, result(usable), env, at);
+      assert.ok(await recall(asked, env, at + kept - 1), JSON.stringify(asked));
+      assert.equal(await recall(asked, env, at + kept), null, JSON.stringify(asked));
+    }
+  }
+  // The same words typed another way neither get the example's day-old answer nor replace it.
+  files.clear();
+  await remember(example, result(), env, at);
+  assert.equal(await recall(own[0], env, at + 60_000), null);
+  await remember(own[0], result(false), env, at + 60_000);
+  assert.equal((await recall(example, env, at + 20 * 3_600_000)).reusedAt, new Date(at).toISOString());
+});
+
+test("A saved example costs nothing and uses no run; one with no saved answer says which limit stops it", async () => {
+  const { Readable } = await import("node:stream");
+  const { default: handler } = await import("../api/situation.js");
+  forget();
+  const answer = JSON.stringify({ needs: [{ kind: "power", what: "electricity", who: [], behind: "", if_lost: "work stops" }], serves: [] });
+  const real = globalThis.fetch;
+  const set = { TELEGRAPH_API_KEY: "tgk_" + "y".repeat(24), CASCADE_JOB_RESERVE_USD: "0", TELEGRAPH_URL: "https://node3.example.com" };
+  Object.assign(process.env, set);
+  let asks = 0;
+  globalThis.fetch = async (u) => {
+    asks++;
+    const id = /\/api\/miners\/(\d+)/.exec(String(u))?.[1];
+    const body = id ? { miner: { registration_id: Number(id), activation_status: "active", min_price_usdc: "10000" } } : { result: { answer }, cost_usd: 0.01 };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const call = async (method, url, body) => {
+    let out = "";
+    const req = Object.assign(Readable.from(body ? [JSON.stringify(body)] : []), { method, url, headers: { "content-type": "application/json", "x-real-ip": "192.0.2.55" }, socket: {} });
+    const res = { statusCode: 200, setHeader() {}, write: (s) => (out += s), end: (s) => (out += s || "") };
+    await handler(req, res);
+    return { status: res.statusCode, ...JSON.parse(out) };
+  };
+  const post = (text) => call("POST", "/api/situation", { text });
+  try {
+    const made = await post(EXAMPLE);
+    assert.equal(made.ok, true, made.error);
+    assert.equal(made.reusedAt, undefined);
+    // Pressed again, many times over: nobody is asked, and the visitor still has five of their six runs.
+    let before = asks;
+    for (let i = 0; i < 10; i++) assert.ok((await post(EXAMPLE)).reusedAt);
+    assert.equal(asks, before);
+    for (let i = 1; i <= 5; i++) assert.equal((await post(`I mend sails, loft ${i}`)).ok, true, `own run ${i}`);
+    assert.match((await post("I mend sails, loft 6")).limited, /6 runs/);
+    // At the limit the saved example still answers, and one that was never asked says why it can't.
+    before = asks;
+    const again = await post(EXAMPLE);
+    assert.deepEqual([again.status, again.ok, !!again.reusedAt], [200, true, true]);
+    const none = await post("I run a hair salon in Adelaide and most people pay by card");
+    assert.deepEqual([none.status, none.ok], [429, false]);
+    assert.match(none.limited, /6 runs of your own situation/);
+    assert.equal(asks, before);
+    // What is read beside a saved example pays for nothing: the same address without `kept` would ask.
+    const near = await call("GET", "/api/situation?near=NT&place=Darwin&kept=1");
+    assert.deepEqual([near.ok, near.now.storm, near.now.unasked], [true, null, true]);
+    assert.equal(asks, before, "nothing asked for a saved answer");
+    await call("GET", "/api/situation?near=NT&place=Darwin");
+    assert.ok(asks > before);
+  } finally {
+    globalThis.fetch = real;
+    for (const k of Object.keys(set)) delete process.env[k];
+  }
+});
+
+test("The free grid example pays for no price or storm reading", async () => {
+  const { Readable } = await import("node:stream");
+  const { default: handler } = await import("../api/detonate.js");
+  const { forget: forgetConditions } = await import("../api/_lib/conditions.js");
+  forgetConditions();
+  const real = globalThis.fetch;
+  let asks = 0;
+  globalThis.fetch = async () => (asks++, new Response("{}", { status: 503 }));
+  const post = async (body) => {
+    let out = "";
+    const req = Object.assign(Readable.from([JSON.stringify(body)]), { method: "POST", url: "/api/detonate", headers: { "content-type": "application/json" }, socket: {} });
+    const res = { statusCode: 200, setHeader() {}, write: (s) => (out += s), end: (s) => (out += s || "") };
+    await handler(req, res);
+    return JSON.parse(out);
+  };
+  try {
+    const r = await post({ target: "grid:vic1", durationHours: 168, scenario: "baseline", states: ["VIC"], kept: true });
+    assert.equal(r.ok, true, r.error);
+    assert.equal(asks, 0);
+    assert.match(r.result.openQuestions.join(" "), /not checked, so that this example costs nothing/);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

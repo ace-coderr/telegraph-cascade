@@ -47,8 +47,10 @@ function questions({ city, state, region }) {
 // Two people asking about one place at the same moment share one reading.
 const reading = new Map();
 function look(place, key, env, options, now) {
-  if (!reading.has(key)) reading.set(key, read(place, key, env, options, now).finally(() => reading.delete(key)));
-  return reading.get(key);
+  // A look that may not pay is never handed to someone whose look may.
+  const share = options.keptOnly ? `${key}|kept` : key;
+  if (!reading.has(share)) reading.set(share, read(place, key, env, options, now).finally(() => reading.delete(share)));
+  return reading.get(share);
 }
 
 /** Both answers for one place, kept or asked for. `key` names the file they are kept in. */
@@ -57,7 +59,8 @@ async function read(place, key, env, options, now) {
   const saved = await load(key, env);
   const age = (k) => now - Date.parse(saved[k]?.readAt || 0);
   const failedLately = (k) => now - Date.parse(saved.failed?.[k] || 0) < RETRY;
-  const due = Object.keys(asks).filter((k) => !(age(k) < FRESH[k]) && !failedLately(k));
+  // `keptOnly`: what is saved is shown and nothing is asked, so nothing is paid and no run is used.
+  const due = options.keptOnly ? [] : Object.keys(asks).filter((k) => !(age(k) < FRESH[k]) && !failedLately(k));
   const found = {};
   const failed = {};
   const calls = [];
@@ -96,7 +99,8 @@ export async function addConditions(graph, env = process.env, options = {}, now 
   graph.calls.push(...calls);
   graph.stats.calls = graph.calls.length;
   graph.now = { city, hours: HOURS, price, storm, note: "These describe the region at the time each was read. They do not change the simulation." };
-  if (limited && !price && !storm) graph.openQuestions.push("The electricity price and storm risk now: not checked, because today's paid calls are used up or paused. The simulation does not need them.");
+  if (options.keptOnly && !price && !storm) graph.openQuestions.push("The electricity price and storm risk now: not checked, so that this example costs nothing. The simulation does not need them.");
+  else if (limited && !price && !storm) graph.openQuestions.push("The electricity price and storm risk now: not checked, because today's paid calls are used up or paused. The simulation does not need them.");
   else {
     if (!price) graph.openQuestions.push(`The electricity price in ${GRID_NAMES[region]} now: no usable answer, so none is shown.`);
     if (!storm) graph.openQuestions.push(`Storm risk in ${city}: no usable answer, so it is unknown, not low.`);
@@ -140,5 +144,5 @@ export async function nearby(state, town = "", env = process.env, options = {}, 
   // A capital shares the answers kept for its grid region, so a simulation and a visitor do not both pay.
   const key = region && capitalOf(region).city === city ? region : `${state}-${city.replace(/\W+/g, "-")}`;
   const { price, storm, calls, limited } = await look({ city, state, region }, key, env, options, now);
-  return { state, city, named: !!named, region: region && GRID_NAMES[region], hours: HOURS, price, storm, limited: !!limited && !price && !storm, calls };
+  return { state, city, named: !!named, region: region && GRID_NAMES[region], hours: HOURS, price, storm, limited: !!limited && !price && !storm, ...(options.keptOnly && !storm ? { unasked: true } : {}), calls };
 }

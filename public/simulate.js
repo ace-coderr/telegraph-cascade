@@ -11,14 +11,17 @@ const days = (n) => `${n} day${n === 1 ? "" : "s"}`;
 const LENGTH = { 24: "24 hours", 168: "7 days", 720: "30 days" };
 export const lengthOf = (hours) => LENGTH[hours] || `${hours} hours`;
 
-// The examples on Simulate. tools/simulate-examples.test.mjs checks that each gives a real answer.
+// The examples on Simulate and the main screen. tools/simulate-examples.test.mjs checks that each gives a real answer.
+// `ask` is how the main screen words it.
 export const SIM_EXAMPLES = [
-  { label: "Telstra goes down badly for a week", target: "org:telstra", hours: 168, scenario: "worst" },
-  { label: "AWS Sydney fails for a week", target: "provider:aws-sydney", hours: 168, scenario: "worst" },
-  { label: "Microsoft has a very bad day", target: "provider:microsoft", hours: 24, scenario: "worst" },
-  { label: "Australia Post stops for a week", target: "org:australia post", hours: 168, scenario: "baseline" },
-  { label: "Port of Melbourne closes for a month", target: "infra:port-of-melbourne", hours: 720, scenario: "worst" },
+  { label: "Telstra goes down badly for a week", ask: "What if Telstra goes down badly for a week?", target: "org:telstra", hours: 168, scenario: "worst" },
+  { label: "AWS Sydney fails for a week", ask: "What if AWS Sydney fails for a week?", target: "provider:aws-sydney", hours: 168, scenario: "worst" },
+  { label: "Microsoft has a very bad day", ask: "What if Microsoft has a very bad day?", target: "provider:microsoft", hours: 24, scenario: "worst" },
+  { label: "Australia Post stops for a week", ask: "What if Australia Post stops for a week?", target: "org:australia post", hours: 168, scenario: "baseline" },
+  { label: "Port of Melbourne closes for a month", ask: "What if the Port of Melbourne closes for a month?", target: "infra:port-of-melbourne", hours: 720, scenario: "worst" },
 ];
+// A power grid simulation asks nobody, so it can be offered when today's runs are used up. It names its own state.
+export const FREE_SIM_EXAMPLE = { ask: "What if the Victoria power grid fails where you work?", target: "grid:vic1", hours: 168, scenario: "baseline", states: ["VIC"] };
 
 /** Who is hit, who would be hit only if it went on, and who is shown without being counted. */
 export function groups(g) {

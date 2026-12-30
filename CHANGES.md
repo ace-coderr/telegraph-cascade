@@ -6,6 +6,10 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 
 | File | What changed |
 |---|---|
+| `public/app.js`, `public/shell.css`, `public/examples.js` | "See what you can do" on the main screen: examples under the text box, built from the live incident list, each run with one press. The examples on My situation and Simulate run on press too. No example carries a website or earlier answers. On a phone the main screen opens higher and the box is shorter |
+| `api/_lib/saved-answers.js`, `api/situation.js`, `api/_lib/conditions.js`, `api/detonate.js` | An answer to an example sentence is kept for 24 hours, full or partial, and says when it was made; showing it pays nothing. At the daily limit an example with no saved answer says so once and offers what needs no run |
+| `public/app.js`, `public/shell.css` | Two fixes from Chrysolite494: the "What fails" choices are no longer cut off, and the daily limit message on "Investigate now" shows once |
+| `tools/examples.test.mjs`, `tools/saved-answers.test.mjs`, `tools/e2e_verify.mjs`, `verify.sh` | Tests for the above |
 | `public/app.js` | The status dot says "Checking" until the server answers and names a missing key only when the server does; a box on the home page; "My company" is now "My situation", in the phone's bar; a plain map until there is something of yours to show; three example sentences; plain words in the form |
 | `api/_lib/budget.js`, `api/situation.js`, `api/_lib/saved-answers.js` | Answers to follow-up questions no longer use one of a visitor's daily runs (3 rounds a question); their cost still counts |
 | `public/simulate.js`, `public/find.js` | A power cut with no sites chosen asks where you operate; search lists affected companies first and says when none was |

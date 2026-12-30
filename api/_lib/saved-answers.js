@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Added in the community continuation, December 2026. See CHANGES.md.
-// The same question, asked again within a few hours, gets the answer already paid for. Nothing a person wrote is
+// The same question, asked again within a few hours, gets the answer already paid for. The example sentences on the
+// page keep theirs for a day. Nothing a person wrote is
 // stored: the file is named by a keyed fingerprint of the question, and holds the answer encrypted with a key made
 // from the question, with their words, answers and domain taken out first.
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
@@ -8,10 +9,13 @@ import { put } from "@vercel/blob";
 import { readState } from "./blob.js";
 import { VERSION } from "./situation.js";
 import { plainError } from "../../public/core.js";
+import { isExample } from "../../public/examples.js";
 
 export const KEPT_FOR = 3 * 3_600_000;
 // With one miner silent, the answer is half of what was asked for, so it is asked again sooner.
 export const PARTIAL_FOR = 10 * 60_000;
+// An example sentence is pressed by many visitors, so its readable answer is kept a day, with one miner or two.
+export const EXAMPLE_KEPT_FOR = 24 * 3_600_000;
 
 const memory = new Map();
 export const forget = () => memory.clear();
@@ -25,11 +29,14 @@ function fingerprint({ text, answers = [], domain = "" }, env) {
   const question = JSON.stringify([plain(text), answers.map((a) => [plain(a.q), plain(a.a)]), plain(domain)]);
   // A saved answer belongs to one version of the question asked and of the answer's form. The count of follow-ups
   // does not (`asked`), so a new version gives nobody a fresh set of them.
-  const versioned = `${VERSION}|${question}`;
+  // An example's answer is kept apart, so the same words typed another way are a visitor's own and keep the usual hours.
+  const versioned = `${VERSION}|${isExample({ text, answers, domain }) ? "example|" : ""}${question}`;
   const hex = (q) => keyed(env, "name", q).toString("hex").slice(0, 32);
   return { id: hex(versioned), key: keyed(env, "key", versioned), asked: hex(question) };
 }
 export const idOf = (asked, env = process.env) => fingerprint(asked, env).asked;
+/** The name the answer to exactly this is kept under. */
+export const keptAs = (asked, env = process.env) => fingerprint(asked, env).id;
 const file = (id) => `cascade/answers/${id}.json`;
 
 /** The saved answer for this question, or null. */
@@ -82,7 +89,7 @@ export async function remember(asked, result, env = process.env, now = Date.now(
     const seal = createCipheriv("aes-256-gcm", key, iv);
     const data = Buffer.concat([seal.update(JSON.stringify(stored)), seal.final()]);
     const full = (rest.heard || []).every((h) => h.usable);
-    const kept = { at: new Date(now).toISOString(), until: now + (full ? KEPT_FOR : PARTIAL_FOR), iv: iv.toString("base64"), tag: seal.getAuthTag().toString("base64"), data: data.toString("base64") };
+    const kept = { at: new Date(now).toISOString(), until: now + (isExample(asked) ? EXAMPLE_KEPT_FOR : full ? KEPT_FOR : PARTIAL_FOR), iv: iv.toString("base64"), tag: seal.getAuthTag().toString("base64"), data: data.toString("base64") };
     if (!env.BLOB_READ_WRITE_TOKEN) {
       if (memory.size > 200) memory.clear();
       return void memory.set(file(id), kept);

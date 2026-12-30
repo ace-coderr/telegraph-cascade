@@ -4,11 +4,12 @@
 // reached, what it cost, who says so, what could follow); Replay, My situation, Forecast scores and Developers are tools.
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
 import { SIM_EXAMPLES, needsSites, answer, groups, tenantsOf, lengthOf, recoveryWords } from "./simulate.js";
+import { SITUATION_EXAMPLES, isExample, mainExamples, freeExamples, situationExample, simExample } from "./examples.js";
 import { createStage } from "./stage.js";
 import { CASES, furtherBack, startCase, tidy, allCases, workOut, caseMap } from "./cases.js";
 import { createSheet } from "./sheet.js";
 import { createTide } from "./tide.js";
-import { STEPS, stepOf, inWords, head, nameOf, affectedHead, incidentOn, incidentsApart, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices, reached } from "./steps.js";
+import { STEPS, stepOf, inWords, head, nameOf, affectedHead, incidentOn, incidentsApart, affectedLists, moneyHead, amountCards, publishedLoss, providersHead, weeklyCard, furtherCards, providerRows, sharedServices, reached } from "./steps.js";
 import { whatNext, providerComparison } from "./insight.js";
 import { find, examples } from "./find.js";
 import { inShort, nearShort, nextSteps, tell, follow, watchWords, capitalNote } from "./next.js";
@@ -45,6 +46,9 @@ const state = {
   live: { running: false, events: [], source: null },
   // What the last run found, where that run was not saved. It lives in this visit only.
   found: null,
+  // The example that was pressed: { words, route, key }. Its words are shown at the top of the page it opened.
+  used: null,
+  moreExamples: false,
   step: "live",
   mapOptions: false,
 };
@@ -114,7 +118,12 @@ document.addEventListener("click", (e) => {
   e.preventDefault();
   go(a.dataset.route, { id: a.dataset.id || state.incidentId });
 });
-addEventListener("popstate", () => boot({ keepCascade: true }));
+let lastExample = null;
+addEventListener("popstate", async () => {
+  await boot({ keepCascade: true });
+  // Back on the main screen, the keyboard is where it was.
+  if (state.route === "live" && lastExample) [...left.querySelectorAll("[data-example]")].find((b) => b.dataset.example === lastExample)?.focus({ preventScroll: true });
+});
 
 // ---------- the rail: five steps, then the tools ----------
 const TOOLS = ["replay", "footprint", "calibration", "developers"];
@@ -623,6 +632,7 @@ function renderRight() {
   if (now !== shownNow) $("#scroll").scrollTop = 0;
   shownNow = now;
   drawFound();
+  drawUsed();
   drawStatus();
   renderFoot();
 }
@@ -669,6 +679,8 @@ function drawStatus() {
     : about && f.checking ? "Tracing routes through every cascade\u2026"
     : sim && d.busy ? "Running the simulation\u2026"
     : null;
+  // An example that today's limit stops says so here, once, and offers the ones that need no run.
+  const spent = (about && a.error && a.spent) || (sim && d.error?.spent);
   const failed =
     about && a.error ? [a.error, a.final ? null : runAbout]
     : about && f.checkError ? [f.checkError.why, f.checkError.final ? null : runFootprint]
@@ -678,8 +690,9 @@ function drawStatus() {
   box.hidden = !wait && !failed;
   box.replaceChildren(...[
     wait ? div("row", span("spinner"), el("p", "", wait)) : null,
-    failed ? el("p", "", failed[0]) : null,
+    failed ? el("p", "", spent ? `This example has no saved answer, so it can't run now. ${failed[0]}` : failed[0]) : null,
     failed?.[1] ? btn("btn primary", "Try again", failed[1], "Try again") : null,
+    spent ? freeChoices() : null,
   ].filter(Boolean));
   left.querySelector(".about-go")?.toggleAttribute("disabled", !!a.busy);
   left.querySelector(".sim-go")?.toggleAttribute("disabled", !!d.busy);
@@ -978,12 +991,18 @@ function liveControls(g) {
   return section(
     "Ask them again",
     el("p", "muted", `${g.stats?.questions ?? g.questions.length} questions, ${routeSummary(calls)}. Last run ${date(g.generatedAt, true)} ${new Date(g.generatedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}. Map version ${g.version}.`),
-    state.live.notice && state.live.noticeFor === g.incidentId ? el("p", "notice run-notice", state.live.notice) : null,
+    runNotice(g),
     b,
     state.live.events.length ? streamFeed() : null,
     calls.length ? details(`All calls · ${calls.length}`, ...calls.slice(0, 100).map(callCard)) : null,
     details(`All questions · ${g.questions.length}`, ...g.questions.slice(0, 60).map((q) => questionRow(q, new Map(calls.map((c) => [c.id, c]))))),
   );
+}
+function runNotice(g) {
+  if (!state.live.notice || state.live.noticeFor !== g.incidentId) return null;
+  const note = el("p", "notice run-notice", state.live.notice);
+  note.setAttribute("role", "alert");
+  return note;
 }
 function streamFeed() {
   return div(
@@ -1075,7 +1094,8 @@ function runLive() {
       const shown = graph ? ` Showing the map saved on ${date(graph.generatedAt, true)}.` : "";
       state.live.notice = limited ? `${limited}${shown}` : `This run was not saved. ${kept}${shown}`;
       state.live.noticeFor = id;
-      log("error", state.live.notice);
+      // A refusal for the limit is said once, in the notice above the button.
+      if (!limited) log("error", state.live.notice);
     }
     if (!graph) return renderRight();
     cache.set(id, graph);
@@ -1092,7 +1112,7 @@ function runLive() {
       renderRight();
       const added = change?.addedNodes?.length || 0;
       keepFound(id, result.found);
-      toast(result.found ? "This run was not saved. What it found is at the top of the panel." : kept || limited ? state.live.notice : change?.first ? `Investigation complete: ${graph.stats.nodes} nodes` : `Investigation complete. ${added} new, ${change?.statusChanges?.length || 0} changed, ${change?.newFindings?.length || 0} new findings.`);
+      if (!limited) toast(result.found ? "This run was not saved. What it found is at the top of the panel." : kept ? state.live.notice : change?.first ? `Investigation complete: ${graph.stats.nodes} nodes` : `Investigation complete. ${added} new, ${change?.statusChanges?.length || 0} changed, ${change?.newFindings?.length || 0} new findings.`);
     }
   });
   es.onerror = () => {
@@ -1218,39 +1238,59 @@ function stopPlay() {
 }
 
 // ---------- detonate ----------
+// What can be simulated. It asks nobody, so the main screen reads it too, to show no example that is missing.
+let targetsRead;
+const loadTargets = () =>
+  (targetsRead ??= request("/api/detonate", null, 12000)
+    .then((t) => (state.detonate.targets = t))
+    .catch((e) => {
+      targetsRead = null;
+      throw e;
+    }));
 async function detonateControls() {
   if (!state.detonate.targets) {
     left.replaceChildren(div("loading", span("spinner")));
-    try {
-      state.detonate.targets = await request("/api/detonate", null, 12000);
-    } catch {
-      return left.replaceChildren(el("p", "notice", "Simulations are not available right now. Try again shortly."));
-    }
+    let read = true;
+    await loadTargets().catch(() => (read = false));
+    // The visitor may have gone back while it was read.
+    if (state.route !== "detonate") return;
+    if (!read) return left.replaceChildren(el("p", "notice", "Simulations are not available right now. Try again shortly."));
   }
   const t = state.detonate.targets;
   const d = state.detonate;
   if (!d.target) d.target = t.targets[0]?.id;
   const groups = { provider: "Online services many organisations use", organisation: "Companies and agencies", infrastructure: "Power grids and ports" };
+  // Said under the box: beside the name in the box it was cut off.
+  const used = el("small", "muted used-by");
+  const count = () => {
+    const n = t.targets.find((x) => x.id === d.target)?.organisations;
+    used.textContent = n ? `Used by ${n} organisations on our maps.` : "";
+    used.hidden = !n;
+  };
   const select = el("select");
   select.setAttribute("aria-label", "What fails");
   for (const [kind, label] of Object.entries(groups)) {
     const og = el("optgroup");
     og.label = label;
     for (const x of t.targets.filter((x) => x.kind === kind)) {
-      const o = el("option", "", `${x.name}${x.organisations ? ` · used by ${x.organisations} on our maps` : ""}${x.evidence ? "" : " · nothing known yet"}`);
+      const o = el("option", "", `${x.name}${x.evidence ? "" : " · nothing known yet"}`);
       o.value = x.id;
       og.append(o);
     }
     select.append(og);
   }
   select.value = d.target;
+  // A change makes it the visitor's own run.
   const changed = () => {
+    d.example = null;
     d.error = null;
+    forgetUsed();
     drawStatus();
     if (d.result) selfStarts() ? runDetonate() : toast("Press Run simulation to update the result.");
   };
   select.onchange = () => {
     d.target = select.value;
+    count();
     showPower();
     explain();
     changed();
@@ -1278,19 +1318,21 @@ async function detonateControls() {
   const f = state.footprint.input;
   const power = div("grid-inputs");
   const cost = el("small", "muted");
+  // An example names its own state and leaves what the visitor saved alone.
+  const chosen = () => d.example?.states || f.states;
   const showPower = () => {
     const codes = t.targets.find((x) => x.id === d.target)?.states;
-    cost.textContent = codes ? "This one is free unless you paste a contract, because nobody has to be asked." : "It asks outside services, and each run is paid for in test money, not real money, so it does not start by itself.";
+    cost.textContent = codes ? "This one is free unless you paste a contract, because nobody has to be asked." : "It asks outside services, and each run is paid for in test money, not real money, so a change here does not start one by itself.";
     power.hidden = !codes;
     if (!codes) return power.replaceChildren();
     const chips = div("chips", ...codes.map((s) => {
       const b = btn("chip toggle", s, () => {
-        f.states = f.states.includes(s) ? f.states.filter((x) => x !== s) : [...f.states, s];
+        f.states = chosen().includes(s) ? chosen().filter((x) => x !== s) : [...chosen(), s];
         b.setAttribute("aria-pressed", String(f.states.includes(s)));
         save("cascade-footprint-v3", f);
         changed();
       }, s);
-      b.setAttribute("aria-pressed", String(f.states.includes(s)));
+      b.setAttribute("aria-pressed", String(chosen().includes(s)));
       return b;
     }));
     const hours = el("input");
@@ -1310,6 +1352,7 @@ async function detonateControls() {
     };
     power.replaceChildren(el("div", "field", span("", "Where you operate"), chips), el("label", "field", span("", "Backup power at your sites (hours)"), hours));
   };
+  count();
   showPower();
   explain();
   const contract = el("textarea");
@@ -1319,13 +1362,7 @@ async function detonateControls() {
   contract.value = d.contract;
   contract.setAttribute("aria-label", "Contract terms");
   contract.onchange = () => (d.contract = contract.value);
-  // An example only fills in the choices. The visitor still presses Run.
-  const examples = div("examples", el("small", "muted", "Or start from an example:"), ...SIM_EXAMPLES.filter((x) => t.targets.some((y) => y.id === x.target)).map((x) => btn("chip toggle", x.label, async () => {
-    Object.assign(d, { target: x.target, hours: x.hours, scenario: x.scenario, error: null });
-    await detonateControls();
-    drawStatus();
-    toast("Filled in. Press Run simulation.");
-  }, x.label)));
+  const examples = div("examples", el("small", "muted", "Or press an example to run it:"), ...SIM_EXAMPLES.filter((x) => t.targets.some((y) => y.id === x.target)).map((x) => btn("chip toggle", x.label, () => runExample(simExample(x)), x.label)));
   const terms = details("Have a contract? Check what you'd be owed (optional)", el("label", "field", span("", "Paste the part of your contract about outages"), contract));
   terms.classList.add("contract-terms");
   terms.open = !!d.contract;
@@ -1335,12 +1372,16 @@ async function detonateControls() {
     el("h2", "sec-title", "If something else fails"),
     el("p", "muted", "Pick a company, an online service, a port or a power grid. Who relies on it comes from published records. How soon they feel it comes from past cases, where there are any."),
     examples,
-    el("label", "field", span("", "What fails"), select),
+    div("what-fails", el("label", "field", span("", "What fails"), select), used),
     power,
     el("div", "field", span("", "For how long"), seg([[24, "24 hours"], [168, "7 days"], [720, "30 days"]], "hours", "Duration")),
     el("div", "field", span("", "How bad it gets"), seg([["best", "Best"], ["baseline", "Baseline"], ["worst", "Worst"]], "scenario", "How bad it gets"), meaning),
     terms,
-    btn("btn primary sim-go", "Run simulation", runDetonate, icon("bolt", 16), "Run simulation", icon("arrow", 15)),
+    btn("btn primary sim-go", "Run simulation", () => {
+      d.example = null;
+      forgetUsed();
+      runDetonate();
+    }, icon("bolt", 16), "Run simulation", icon("arrow", 15)),
     selfStarts() ? null : cost,
   ].filter(Boolean));
   drawScenario();
@@ -1369,19 +1410,28 @@ const selfStarts = () => state.index?.transport === "direct-endpoint";
 let detSeq = 0;
 async function runDetonate() {
   const d = state.detonate;
+  const x = d.example;
+  const grid = d.targets?.targets.find((t) => t.id === d.target)?.states;
+  // An example sends only its own choices: no contract, no saved states, no backup hours.
+  const body = { target: d.target, durationHours: d.hours, scenario: d.scenario, contract: x ? "" : d.contract || "", ...(grid ? { states: x ? x.states || [] : state.footprint.input.states, backupHours: x ? 0 : +d.backup || 0 } : {}), ...(x?.free ? { kept: true } : {}) };
+  const sent = JSON.stringify(body);
+  // The same run already on its way is not asked for again.
+  if (d.busy && d.sent === sent) return;
   const n = ++detSeq;
   right.setAttribute("aria-busy", "true");
-  Object.assign(d, { busy: true, error: null });
+  Object.assign(d, { busy: true, sent, error: null });
   showWaiting();
   // The message takes room at the top of the guide, so the period buttons are brought to just under it, whole.
   const period = left.querySelector('[aria-label="Duration"]')?.closest(".field");
   if (phone.matches && period) $("#scroll").scrollTop += period.getBoundingClientRect().top - $("#scroll").getBoundingClientRect().top - 4;
   try {
-    const { result } = await request("/api/detonate", { target: d.target, durationHours: d.hours, scenario: d.scenario, contract: d.contract || "", ...(d.targets?.targets.find((x) => x.id === d.target)?.states ? { states: state.footprint.input.states, backupHours: +d.backup || 0 } : {}) }, 60000);
+    const { result } = await request("/api/detonate", body, 60000);
     if (n !== detSeq) return;
     d.busy = false;
     d.result = { ...result, incidentId: "sim:" + result.target.id, seed: { name: result.target.name } };
     d.day = result.nodes.some((x) => x.exposedFromDay) ? result.horizonDays : null;
+    // Gone back meanwhile: the result waits on Simulate, and the page on screen is left alone.
+    if (state.route !== "detonate") return;
     state.selected = null;
     renderTimeline();
     drawScenario();
@@ -1393,7 +1443,8 @@ async function runDetonate() {
     sheet.open("half");
   } catch (e) {
     if (n !== detSeq) return;
-    Object.assign(d, { busy: false, error: { why: whyFailed(e, "The simulation could not be run."), final: !!(e.limited || e.final) } });
+    Object.assign(d, { busy: false, error: { why: whyFailed(e, "The simulation could not be run."), final: !!(e.limited || e.final), spent: !!x && e.status === 429 } });
+    if (state.route !== "detonate") return;
     drawStatus();
     sheet.open("half");
   } finally {
@@ -1592,18 +1643,118 @@ function footprintForm() {
 const PRIVACY = `Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to ${VISITOR_SITUATIONS} times a day. All visitors share a daily total, so it can run out.`;
 // At least two letters in any language: punctuation, emoji and numbers alone cannot say what someone does.
 const hasWords = (text) => (String(text || "").match(/\p{L}/gu) || []).length >= 2;
-const EXAMPLES = [
-  "I sell strawberries at a roadside stand in Western Australia",
-  "I run a hair salon in Adelaide and most people pay by card",
-  "I deliver parcels around Geelong in my own van",
-];
+
+// ---------- the examples: one press opens the page and runs ----------
+// The example's words stay at the top of the page it opened, until the visitor runs something of their own there.
+function drawUsed() {
+  const u = state.used;
+  const box = $("#used");
+  box.hidden = !u || u.route !== state.route || !!state.selected;
+  const words = u ? `Example: \u201c${u.words}\u201d` : "";
+  if (box.textContent !== words) box.textContent = words;
+}
+function forgetUsed() {
+  state.used = null;
+  drawUsed();
+}
+let lastPress = -Infinity;
+/** Opens the page an example belongs to and runs it. Nothing of the visitor's own goes with it. */
+async function runExample(x) {
+  // The second tap of a double tap lands on whatever is there by then, so it is left out.
+  if (performance.now() - lastPress < 400) return;
+  lastPress = performance.now();
+  lastExample = x.key;
+  const f = state.footprint,
+    a = f.about,
+    d = state.detonate;
+  if (x.route === "footprint") {
+    // The words the visitor typed on the main screen are kept for when they come back.
+    if (a.text !== a.example) a.draft = a.text;
+    // Already on its way: the page is opened, and it is not asked for again.
+    const same = a.busy && a.example === x.words;
+    Object.assign(a, { text: x.words, example: x.words, domain: "", answers: {} });
+    if (!same) {
+      Object.assign(a, { result: null, error: null, busy: false, cases: null, lastCases: null, ripple: null, run: a.run + 1 });
+      Object.assign(f, { route: null, result: null, checking: false, checkError: null, context: null });
+    }
+  }
+  if (x.route === "detonate") {
+    const same = d.busy && d.example?.key === x.key;
+    Object.assign(d, { target: x.target, hours: x.hours, scenario: x.scenario, example: x });
+    if (!same) Object.assign(d, { result: null, day: null, error: null, busy: false });
+  }
+  state.used = { words: x.words, route: x.route, key: x.key };
+  state.selected = null;
+  await go(x.route, { id: x.incidentId || state.incidentId, replace: state.route === x.route });
+  if (state.route !== x.route) return;
+  sheet.open("half");
+  let run;
+  if (x.route === "footprint") run = runAbout();
+  if (x.route === "detonate") {
+    if (!(await loadTargets().then((t) => t.targets.some((y) => y.id === x.target), () => false))) return;
+    if (state.route !== "detonate" || d.example !== x) return;
+    await detonateControls();
+    run = runDetonate();
+  }
+  // Running closes a phone's keyboard by leaving what is focused, so the words are focused after it has started.
+  $("#used").focus({ preventScroll: true });
+  if (x.route === "providers") right.querySelector(".companies")?.closest("section")?.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+  await run;
+}
+const exampleChip = (x) => {
+  const b = btn("try-chip", x.words, () => runExample(x), icon(x.icon, 15), span("", x.words), span("sr-only", `, opens ${ROUTES[x.route].title}`));
+  b.dataset.example = x.key;
+  return b;
+};
+// On the main screen: what can be tried, one press each.
+function tryExamples() {
+  const { first, more } = mainExamples(state.index?.incidents);
+  const rest = div("try-list", ...more.map(exampleChip));
+  rest.id = "more-examples";
+  rest.hidden = !state.moreExamples;
+  const toggle = btn("textlink try-more", "More examples", () => {
+    state.moreExamples = !state.moreExamples;
+    rest.hidden = !state.moreExamples;
+    say();
+  }, "More examples");
+  const say = () => {
+    toggle.textContent = state.moreExamples ? "Fewer examples" : "More examples";
+    toggle.setAttribute("aria-expanded", String(state.moreExamples));
+  };
+  toggle.setAttribute("aria-controls", rest.id);
+  say();
+  const title = el("h2", "", "See what you can do");
+  title.id = "try-title";
+  const box = el("section", "try", title, div("try-list", ...first.map(exampleChip)), rest, toggle);
+  box.setAttribute("aria-labelledby", title.id);
+  // An example that would lead nowhere is taken away: a failure that cannot be simulated, or a hack with no loss.
+  const drop = (keep) => {
+    for (const x of [...first, ...more]) if (!keep(x)) box.querySelector(`[data-example="${CSS.escape(x.key)}"]`)?.remove();
+  };
+  loadTargets().then(
+    (t) => drop((x) => !x.target || t.targets.some((y) => y.id === x.target)),
+    () => drop((x) => !x.target),
+  );
+  const loss = first.find((x) => x.route === "money");
+  if (loss) loadCascade(loss.incidentId).then((g) => publishedLoss(g) || drop((x) => x !== loss), () => {});
+  return box;
+}
+// Offered when today's runs are used up. The free simulation shows once its target is known to be there.
+function freeChoices() {
+  const targets = state.detonate.targets?.targets;
+  if (!targets) loadTargets().then(drawStatus, () => {});
+  const choices = freeExamples(state.index?.incidents).filter((x) => !x.target || targets?.some((y) => y.id === x.target));
+  return div("try-list", el("small", "muted", "These need no run:"), ...choices.map(exampleChip));
+}
 // The box on the home page. Pressing the button opens My situation and asks there.
 function askHere() {
   const a = state.footprint.about;
   const box = el("textarea");
-  box.rows = 2;
+  // One line on a phone, so that the examples under the button are on screen too.
+  box.rows = phone.matches ? 1 : 2;
   box.maxLength = 300;
-  box.value = a.text;
+  // After an example the box holds what the visitor had typed, not the example.
+  box.value = a.example && a.text === a.example ? a.draft || "" : a.text;
   box.placeholder = "For example: I run a small cafe in Hobart";
   box.setAttribute("aria-label", "Tell us what you do");
   // On a phone the sheet opens low. Tapping the box raises it, so the button and where the words go are in view.
@@ -1622,7 +1773,8 @@ function askHere() {
     if (!hasWords(text)) return box.focus(), toast("Write a few words about what you do.");
     if (text !== a.result?.about) a.answers = {};
     // Nothing the visitor cannot see on this page is sent with their words.
-    Object.assign(a, { text, domain: "" });
+    Object.assign(a, { text, domain: "", example: null });
+    forgetUsed();
     sending = true;
     try {
       await go("footprint");
@@ -1639,6 +1791,7 @@ function askHere() {
     head("Tell us what you do and see what could affect you"),
     el("label", "field", box),
     btn("btn primary", "See what could affect me", ask, icon("target", 16), "See what could affect me", icon("arrow", 15)),
+    tryExamples(),
     el("small", "muted", PRIVACY),
   );
   form.classList.toggle("typed", !!box.value.trim());
@@ -1671,6 +1824,8 @@ function aboutForm() {
     if (rawDom && !DOMAIN_RE.test(cleanDomainInput(rawDom))) return dom.focus(), toast("Enter a website domain like example.com.au, or leave it blank.");
     // New words are a new situation, so earlier answers no longer apply.
     if (a.text.trim() !== a.result?.about) a.answers = {};
+    a.example = null;
+    forgetUsed();
     runAbout();
   };
   box.onkeydown = (e) => {
@@ -1679,11 +1834,7 @@ function aboutForm() {
   dom.onkeydown = (e) => {
     if (e.key === "Enter") e.preventDefault(), go();
   };
-  // An example only fills the box. The visitor still presses the button, and it is asked like any other words.
-  const examples = div("examples", el("small", "muted", "Or start from an example:"), ...EXAMPLES.map((x) => btn("chip toggle", x, () => {
-    box.value = a.text = x;
-    box.focus();
-  }, x)));
+  const examples = div("examples", el("small", "muted", "Or press an example to run it:"), ...SITUATION_EXAMPLES.map((x) => btn("chip toggle", x, () => runExample(situationExample(x)), x)));
   return [
     el("label", "field", span("", "What do you do?"), box),
     examples,
@@ -1695,13 +1846,22 @@ function aboutForm() {
       el("p", "muted", "Two miners from different builders are asked the same question through Telegraph. Their answers come from general knowledge, with no source."),
       el("p", "muted", "If you add a website, public DNS and web services are also checked (#6763, #6769). The website is not sent to those two miners."),
       el("p", "muted", "If you name a carrier, host or supplier that is not in Cascade's saved maps, recent outage and cyber incident news is checked (#6762)."),
-      el("p", "muted", `Each run may cost this site up to 0.06 in test money, not real money (0.08 with a website). Answering a follow-up question does not use up one of your ${VISITOR_SITUATIONS}. The same question asked again within 3 hours gets the saved answer.`),
+      el("p", "muted", `Each run may cost this site up to 0.06 in test money, not real money (0.08 with a website). Answering a follow-up question does not use up one of your ${VISITOR_SITUATIONS}. The same question asked again within 3 hours gets the saved answer, and an example keeps its answer for 24 hours.`),
     ),
   ];
 }
 async function runAbout() {
   const a = state.footprint.about;
+  // An example is sent as its own words alone, on a second try too.
+  const example = !!a.example && a.example === a.text.trim();
+  const clean = example ? "" : cleanDomainInput(a.domain);
+  const payload = { text: a.text.trim(), answers: example ? [] : Object.entries(a.answers).map(([q, x]) => ({ q, a: x })), ...(clean ? { domain: clean } : {}) };
+  const sent = JSON.stringify(payload);
+  // The same words already on their way are not sent again.
+  if (a.busy && a.sent === sent) return;
   const run = ++a.run;
+  a.sent = sent;
+  a.spent = false;
   a.busy = true;
   a.error = null;
   a.opened.clear();
@@ -1715,8 +1875,6 @@ async function runAbout() {
   showWaiting();
   renderFoot();
   try {
-    const clean = cleanDomainInput(a.domain);
-    const payload = { text: a.text.trim(), answers: Object.entries(a.answers).map(([q, x]) => ({ q, a: x })), ...(clean ? { domain: clean } : {}) };
     const r = await request("/api/situation", payload, 45000);
     if (run !== a.run) return;
     a.result = r;
@@ -1725,6 +1883,7 @@ async function runAbout() {
     a.result = null;
     a.error = whyFailed(e, "Neither AI service gave an answer that could be read.");
     a.final = !!(e.limited || e.final);
+    a.spent = example && e.status === 429;
   }
   a.busy = false;
   if (state.route !== "footprint") return;
@@ -1816,7 +1975,7 @@ function aboutBrief() {
   const metaLine = [...r.answers.map((x) => x.a), ...(r.domain ? [r.domain] : [])];
   return div(
     "brief about",
-    div("brief-head", el("h2", "", "Your situation in short"), el("p", "about-words", r.about), r.place?.closest ? el("p", "muted", capitalNote(r.place.closest, r.states[0], ownWords(r))) : null, metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
+    div("brief-head", el("h2", "", "Your situation in short"), el("p", "about-words", r.about), isExample({ text: r.about, answers: r.answers, domain: r.domain }) ? el("p", "muted answer-made", r.reusedAt ? `Saved answer, made ${date(r.reusedAt)} at ${r.reusedAt.slice(11, 16)} UTC.` : "Answer made just now.") : null, r.place?.closest ? el("p", "muted", capitalNote(r.place.closest, r.states[0], ownWords(r))) : null, metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
     // With one answer there is nothing to compare it with, and the reader is told before the list, not after it.
     heard.length === 1 ? el("p", "notice", "Only one of the two AI services gave an answer that could be read, so nothing here has a second opinion.") : null,
     a.cases ? caseSection(r) : null,
@@ -1881,9 +2040,11 @@ function readNear(r) {
   const state = r.states[0];
   // Only the state and the town go into the address. What the person wrote stays out of it.
   const town = r.town || "";
-  const key = `${state} ${town}`;
+  // A saved example answer costs nothing, so only what is already saved is read beside it.
+  const kept = r.reusedAt && isExample({ text: r.about, answers: r.answers, domain: r.domain });
+  const key = `${state} ${town}${kept ? " kept" : ""}`;
   if (!nearbyNow.has(key))
-    nearbyNow.set(key, request(`/api/situation?near=${state}&place=${encodeURIComponent(town)}`, null, 30000).then((d) => d.now).catch(() => {
+    nearbyNow.set(key, request(`/api/situation?near=${state}&place=${encodeURIComponent(town)}${kept ? "&kept=1" : ""}`, null, 30000).then((d) => d.now).catch(() => {
       nearbyNow.delete(key);
       return null;
     }));
@@ -2168,7 +2329,11 @@ function caseOutcome(r, c) {
 }
 function askMore(r) {
   const a = state.footprint.about;
-  const again = btn("btn outline", "Update with my answers", () => runAbout(), "Update with my answers", icon("arrow", 15));
+  const again = btn("btn outline", "Update with my answers", () => {
+    a.example = null;
+    forgetUsed();
+    runAbout();
+  }, "Update with my answers", icon("arrow", 15));
   again.disabled = !r.ask.some((x) => a.answers[x.q]);
   return section(
     "To get closer to your situation",
@@ -2477,7 +2642,8 @@ function palette() {
     // A personal description fills the situation form fresh: old answers, results and models would not fit it.
     if (description && description !== state.footprint.about.text) {
       const f = state.footprint, a = f.about;
-      Object.assign(a, { text: description, domain: "", answers: {}, result: null, busy: false, error: null, cases: null, lastCases: null, ripple: null, run: a.run + 1 });
+      forgetUsed();
+      Object.assign(a, { text: description, example: null, domain: "", answers: {}, result: null, busy: false, error: null, cases: null, lastCases: null, ripple: null, run: a.run + 1 });
       f.route = null;
       f.result = null;
     }
@@ -2611,6 +2777,8 @@ async function boot({ keepCascade = false } = {}) {
     history.replaceState(null, "", `/affected${location.search}`);
   }
   if (state.route !== "replay") state.asOf = null;
+  // An example's words belong to the page it opened.
+  if (state.used && state.used.route !== state.route) state.used = null;
   // Coming back to the own-situation page must not resurrect a stale model or a context from another incident.
   if (state.route !== "footprint" && state.footprint.about) {
     state.footprint.about.ripple = null;
@@ -2633,8 +2801,9 @@ async function boot({ keepCascade = false } = {}) {
   renderTimeline();
   paint({ fit: true });
   renderRight();
-  // My situation is a form over a blank map, so on a phone its sheet starts higher.
-  if (state.route === "footprint" && sheet.snap === "peek") sheet.open("half");
+  // On a phone the sheet starts higher on the main screen, so the box and the examples are in view, and on My
+  // situation, which is a form over a blank map.
+  if (["live", "footprint"].includes(state.route) && sheet.snap === "peek") sheet.open("half");
   setTitle();
 }
 // The tab names what is on screen: the simulated failure while there is one, else the incident.
