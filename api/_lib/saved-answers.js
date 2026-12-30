@@ -7,6 +7,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:
 import { put } from "@vercel/blob";
 import { readState } from "./blob.js";
 import { VERSION } from "./situation.js";
+import { plainError } from "../../public/core.js";
 
 export const KEPT_FOR = 3 * 3_600_000;
 // With one miner silent, the answer is half of what was asked for, so it is asked again sooner.
@@ -45,8 +46,9 @@ export async function recall(asked, env = process.env, now = Date.now()) {
       about: asked.text,
       answers: asked.answers || [],
       domain: asked.domain || "",
-      dns: result.dns && { ...result.dns, domain: asked.domain },
-      calls: result.calls.map((c) => ({ ...c, cached: true })),
+      dns: result.dns && { ...result.dns, domain: asked.domain, ...(result.dns.checks ? { checks: result.dns.checks.map((c) => (c.reason ? { ...c, reason: plainError(c.reason) } : c)) } : {}) },
+      ...(result.news?.reason ? { news: { ...result.news, reason: plainError(result.news.reason) } } : {}),
+      calls: result.calls.map((c) => ({ ...c, cached: true, ...(c.error ? { error: plainError(c.error, c.httpStatus) } : {}), ...(c.fallbackReason ? { fallbackReason: plainError(c.fallbackReason) } : {}) })),
       reusedAt: kept.at,
     };
   } catch {

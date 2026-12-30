@@ -9,7 +9,7 @@
 import { investigate, seedFor, incidentById } from "./_lib/cascade.js";
 import { latest, save, version, candidates, summarise, summaryOf, sharedHistory } from "./_lib/store.js";
 import { seedFromCandidate } from "./_lib/discover.js";
-import { projectAsOf, applyStanding, stats, pathTo } from "../public/core.js";
+import { projectAsOf, applyStanding, stats, pathTo, runFindings } from "../public/core.js";
 import { INCIDENTS } from "./_lib/records.js";
 import { send } from "./_lib/io.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
@@ -177,7 +177,9 @@ async function stream(req, res, id) {
       saved = await save(graph);
     } catch {}
     const kept = saved?.kept || null;
-    write("result", { graph: withRereads(kept?.map || graph), kept: kept?.reason || null, change: saved?.change || null, previous: saved?.previous || null, transport: summarise(graph.calls) });
+    // A run that is not saved still says what it found. It goes to this visitor only and is not stored.
+    const found = kept ? runFindings(kept.map, graph, { reason: kept.reason }) : null;
+    write("result", { graph: withRereads(kept?.map || graph), kept: kept?.reason || null, found, change: saved?.change || null, previous: saved?.previous || null, transport: summarise(graph.calls) });
   } catch {
     // Ending the stream without a result leaves the saved map on screen.
   }

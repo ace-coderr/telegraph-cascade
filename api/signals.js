@@ -6,6 +6,7 @@ import { updatedCases } from "./_lib/current.js";
 import { runCycle } from "./_lib/cycle.js";
 import { JOB_MOST, withBudget } from "./_lib/budget.js";
 import { withDeadline } from "./_lib/telegraph.js";
+import { plainError } from "../public/core.js";
 export const config = { maxDuration: 300 };
 export default async function handler(req, res) {
   const params = new URL(req.url, "https://cascade.local").searchParams;
@@ -18,7 +19,7 @@ export default async function handler(req, res) {
     if (run) {
       // One allowance for the whole job: the maps first, then notice checks with what is left. One failing does
       // not stop the other.
-      const failed = (e) => ({ error: String(e?.message || e) });
+      const failed = (e) => ({ error: plainError(e?.message || e) });
       const done = await withBudget(
         JOB_MOST,
         // No request waits for an opening past the point where the job could still save what it has.

@@ -6,6 +6,7 @@ import { input, read, readJSON, send } from "./_lib/io.js";
 import { SOURCES, UNAVAILABLE, available, describe } from "./_lib/sources.js";
 import { COST, withBudget } from "./_lib/budget.js";
 import { checkReport } from "./_lib/assurance.js";
+import { plainError } from "../public/core.js";
 
 const extraction = "CONTENT_EXTRACTION_GENERAL",
   stock = "STOCK_PRICE_ASX_EQUITY",
@@ -147,7 +148,7 @@ export async function checkNotice(inc, src) {
     ask(SOURCES.noticeReader, params),
     ask(SOURCES.noticeSecondReader, params),
     read(src.url).catch((e) => {
-      pageError = String(e?.message || e).slice(0, 120);
+      pageError = plainError(e?.message || e).slice(0, 120);
       return "";
     }),
     getEpoch(),

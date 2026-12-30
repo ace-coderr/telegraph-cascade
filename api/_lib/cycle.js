@@ -7,7 +7,7 @@ import { investigate, seedFor } from "./cascade.js";
 import { discoverIncidents, seedFromCandidate } from "./discover.js";
 import { save, candidates, saveCandidates, latest, turnOrder, saveTurn } from "./store.js";
 import { INCIDENTS } from "./records.js";
-import { isMaterial } from "../../public/core.js";
+import { isMaterial, plainError } from "../../public/core.js";
 import { allowanceLeft, paced, PRICE_USD } from "./telegraph.js";
 import { runEstimate } from "./budget.js";
 
@@ -46,7 +46,7 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
       log.push({ step: "discover", checked: d.checked, found: found.length });
       if (found.length) await saveCandidates([...found, ...known].slice(0, 40));
     } catch (e) {
-      log.push({ step: "discover", error: String(e.message || e) });
+      log.push({ step: "discover", error: plainError(e.message || e) });
     }
   // 2. Re-investigate tracked cascades in turn, plus the newest discovery.
   const queue = order.map((id) => seedFor(INCIDENTS.find((i) => i.id === id)));
@@ -75,7 +75,7 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
     // A map passed over above keeps its place; one that is run waits behind the others, whatever the result.
     if (!isFresh) {
       tracked++;
-      await saveTurn(seed.id, new Date(now).toISOString()).catch((e) => log.push({ step: "turn", id: seed.id, error: String(e.message || e) }));
+      await saveTurn(seed.id, new Date(now).toISOString()).catch((e) => log.push({ step: "turn", id: seed.id, error: plainError(e.message || e) }));
     }
     const graph = await investigate(seed, { previous, limits: { budgetMs: Math.min(mapMs, mapsEndMs - (Date.now() - started)), maxCalls: Math.min(90, calls, room), maxDepth: DEPTH }, env, dnsCheck: false });
     const { change, entry, kept } = await save(graph);

@@ -15,6 +15,7 @@ import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { bounded } from "./io.js";
 import { siteUrl } from "./site.js";
+import { AI_ERROR, plainError } from "../../public/core.js";
 
 const enc = new TextEncoder();
 const hex = (bytes) => Buffer.from(bytes).toString("hex");
@@ -48,11 +49,15 @@ function minuteUsed(c) {
 /** Whether requests are spaced, so that a run needs minutes rather than seconds. */
 export const paced = (env = process.env) => transport(env) === "telegraph-key";
 
-// Says who turned a request down.
+// What another service sent, as words that can be judged: it may hand back an object, or its whole raw answer.
+const wordsOf = (v) => (v == null ? "" : typeof v === "string" ? v : String(v.message || "") || JSON.stringify(v));
+// Says who turned a request down. An error from the miner's own AI provider can sit anywhere in the body.
 const fromTelegraph = (status, body) => {
-  const said = String(body?.message || body?.reason || body?.error || "").slice(0, 240);
+  const whole = typeof body === "string" ? body : JSON.stringify(body ?? "");
+  if (AI_ERROR.test(whole)) return plainError(whole, status);
+  const said = wordsOf(body?.message || body?.reason || body?.error);
   const who = [401, 402, 403, 429].includes(status) ? "Refused by Telegraph" : "Telegraph could not answer";
-  return `${who} (HTTP ${status})${said ? `: ${said}` : ""}`;
+  return plainError(`${who} (HTTP ${status})${said ? `: ${said}` : ""}`, status).slice(0, 300);
 };
 
 export function config(env = process.env) {
@@ -276,7 +281,8 @@ async function viaDirect(miner, payload, timeout) {
       : {}),
   });
   const body = await readBody(res);
-  return { status: res.status, ok: res.ok && body && typeof body === "object", answer: { data: body }, url };
+  const whole = res.ok ? "" : typeof body === "string" ? body : JSON.stringify(body ?? "");
+  return { status: res.status, ok: res.ok && body && typeof body === "object", answer: { data: body }, url, error: AI_ERROR.test(whole) ? plainError(whole, res.status) : null };
 }
 
 async function viaEscrow(c, miner, request, timeout, sent) {
@@ -410,13 +416,13 @@ export async function ask(miner, payload, { question = "", timeout = 25_000, dea
       await once(Math.ceil(Math.min(timeout, left)));
       break;
     } catch (e) {
-      result = { ok: false, status: 0, reached: sent.paid, error: String(isTimeout(e) ? "Timed out" : e?.message || e).slice(0, 200) };
+      result = { ok: false, status: 0, reached: sent.paid, error: plainError(isTimeout(e) ? "Timed out" : e?.message || e).slice(0, 200) };
       if (!isTimeout(e) || sent.paid) break;
     }
   }
   const a = result.answer || {};
   if (result.ok && a.data?.status === "unavailable" && a.data?.error)
-    result = { ...result, ok: false, error: `Source unavailable: ${String(a.data.message || a.data.error).slice(0, 160)}` };
+    result = { ...result, ok: false, error: plainError(`Source unavailable: ${wordsOf(a.data.message || a.data.error)}`, result.status).slice(0, 180) };
   const provenance = {
     id: "call_" + key.slice(0, 10) + "_" + started.toString(36),
     question: String(question).slice(0, 500),
@@ -427,7 +433,7 @@ export async function ask(miner, payload, { question = "", timeout = 25_000, dea
     transport: used,
     // True only if the request was sent to Telegraph. One stopped here first, for a limit or a price, was not.
     routedThroughTelegraph: used.startsWith("telegraph") && Boolean(result.reached),
-    ...(result.fallbackFrom ? { fallbackFrom: result.fallbackFrom, fallbackReason: result.fallbackReason } : {}),
+    ...(result.fallbackFrom ? { fallbackFrom: result.fallbackFrom, fallbackReason: plainError(result.fallbackReason) } : {}),
     node: used.startsWith("telegraph") ? (used === "telegraph-key" ? c.api : c.node) + (result.path || "") : null,
     url: used === "direct-endpoint" && result.url ? result.url.origin + result.url.pathname : null,
     registration: { activation: reg.activation, routable: reg.routable },
@@ -437,14 +443,15 @@ export async function ask(miner, payload, { question = "", timeout = 25_000, dea
     attempts,
     httpStatus: result.status,
     ok: !!result.ok,
-    error: result.ok ? null : result.error || `HTTP ${result.status}`,
+    error: result.ok ? null : plainError(result.error || `HTTP ${result.status}`, result.status),
     costUsd: a.costUsd ?? (used.startsWith("telegraph") ? result.authorisedUsd ?? null : 0),
     receipt: a.receipt || null,
     receiptUrl: used.startsWith("telegraph") ? receiptUrl(a.receipt, c.node) : null,
     signalHash: a.signalHash || null,
     answeredBy: a.minerId ? { id: a.minerId, name: a.minerName } : null,
-    fulfillment: a.fulfillment || null,
-    warnings: a.warnings || null,
+    // A failed call's extras can repeat the raw error, so they are not passed on.
+    fulfillment: (result.ok && a.fulfillment) || null,
+    warnings: (result.ok && a.warnings) || null,
   };
   const value = { ok: !!result.ok && a.data != null, data: result.ok ? a.data ?? null : null, provenance };
   if (value.ok && (!keep || keep(value.data))) cache.set(key, { at: Date.now(), value });

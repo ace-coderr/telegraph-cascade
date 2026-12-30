@@ -10,6 +10,7 @@ import { input, send } from "./_lib/io.js";
 import { covered, recovery } from "./_lib/recovery.js";
 import { COST, withBudget } from "./_lib/budget.js";
 import { addConditions } from "./_lib/conditions.js";
+import { plainError } from "../public/core.js";
 
 export const config = { maxDuration: 60 };
 
@@ -56,7 +57,7 @@ async function handle(req, res) {
     if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
     return send(res, { ok: true, result: await addConditions(done.value) });
   } catch (e) {
-    return send(res, { ok: false, error: String(e.message || e).slice(0, 200) }, 400);
+    return send(res, { ok: false, error: plainError(e.message || e).slice(0, 200) }, 400);
   }
 }
 export default (req, res) => withDeadline(50_000, () => handle(req, res));

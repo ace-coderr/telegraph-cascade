@@ -3,6 +3,7 @@
 // Asked of Truvian miner 7052 /reaction first (closes from CNBC and Yahoo Finance). Yahoo Finance alone is the
 // labelled fallback, used only when the miner gives no usable answer.
 import { bounded } from "./io.js";
+import { plainError } from "../../public/core.js";
 
 // Every trading day from 1 to 60 after the event: the miner returns only the sessions that have happened.
 export const WINDOWS = Array.from({ length: 60 }, (_, i) => i + 1).join(",");
@@ -134,7 +135,7 @@ async function publicStudy(code, eventDate, asOf, reason) {
       provenance: { ...source, url: stock.url, latencyMs: Date.now() - started, startedAt: new Date(started).toISOString() },
     };
   } catch (e) {
-    return { ok: false, code, eventDate, error: String(e.message || e), provenance: { ...source, latencyMs: Date.now() - started } };
+    return { ok: false, code, eventDate, error: plainError(e.message || e), provenance: { ...source, latencyMs: Date.now() - started } };
   }
 }
 

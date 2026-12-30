@@ -316,6 +316,57 @@ export function companyNames(graph) {
   return { ...graph, nodes };
 }
 
+// Errors come from other people's services, and some hand back their own raw answer: JSON, project ids, stack text.
+// None of that is shown. Words that are already plain are kept; anything else becomes one short sentence.
+export const AI_ERROR = /litellm|vertex_?ai|\b(?:openai|anthropic|gemini|bedrock|azure|groq|mistral|openrouter|deepseek|cohere|together_?ai)_?(?:exception|error)\b/i;
+const RAW_ERROR = [
+  /[{}[\]<>\\\r\n\t`]/, // JSON, markup or several lines
+  /\b(?:[Tt]raceback|[Ss]tack ?trace)\b|[a-z](?:Error|Exception)\b|\bat .+:\d+:\d+|\.(?:[cm]?js|ts|py):\d+/, // stack text
+  /https?:\/\/|\S@\S+\.\w/, // addresses
+  /\bprojects?\/|\b(?:project|account|tenant|subscription|organi[sz]ation|customer|billing)(?:[ _-](?:id|number))?\b[\s:=#'"]*(?=[\w-]*[\d-])[a-z0-9_][\w-]{3,}/i,
+  /\b(?:sk|key|tok|tgk|anjoman|org|proj|acct|req)[-_][a-z0-9_-]{6,}/i, // keys and ids
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-|\b0x[0-9a-f]{12,}|\b\d{8,}\b|[a-z0-9+/_-]{32,}/i,
+];
+const rawError = (s) => AI_ERROR.test(s) || RAW_ERROR.some((r) => r.test(s));
+
+export function plainError(text, status = 0) {
+  const s = String(text ?? "").trim();
+  // Our own opening words are kept, and only what the other side said after them is judged.
+  const told = /^((?:Refused by Telegraph|Telegraph could not answer) \(HTTP (\d{3})\)|Source unavailable|Not checked): ([\s\S]*)$/.exec(s);
+  const [lead, code, said] = told ? [told[1], Number(told[2]) || 0, told[3]] : ["", 0, s];
+  if (!rawError(said)) return s;
+  const seen = code || Number(status) || Number(/\bHTTP[ /]?([45]\d\d)\b/i.exec(said)?.[1]) || 0;
+  const http = seen >= 400 ? ` (HTTP ${seen})` : "";
+  const skipped = lead === "Not checked" ? "Not checked: " : "";
+  // Only an error that shows it came from the service's own AI provider is put down to that provider.
+  if (AI_ERROR.test(said)) return `${skipped}${/time[d ]? ?out|APIConnectionError|connection error/i.test(said) ? "Its own AI provider did not answer" : "Its own AI provider refused the request"}${http}`;
+  if (skipped) return `${skipped}the provider returned an error${http}`;
+  if (lead) return code ? lead : `${lead}${http}`;
+  return `The provider returned an error${http}`;
+}
+
+/** The errors inside a map saved by an earlier run, made plain as it is read. Nothing is rewritten in storage. */
+export function plainSaved({ calls, questions, findings }) {
+  const status = new Map((calls || []).map((c) => [c.id, c.httpStatus]));
+  const call = (c) => {
+    if (!c?.error && !c?.fallbackReason) return c;
+    return {
+      ...c,
+      ...(c.error ? { error: plainError(c.error, c.httpStatus) } : {}),
+      ...(c.fallbackReason ? { fallbackReason: plainError(c.fallbackReason) } : {}),
+      ...(c.ok === false ? { warnings: null, fulfillment: null } : {}),
+    };
+  };
+  // A question's answer is usually what a source said. It is an error only where the question did not get one.
+  const question = (q) => {
+    const failed = q.status === "failed" || q.status === "not-checked";
+    if (!q.answer || !(failed || AI_ERROR.test(q.answer))) return q;
+    return { ...q, answer: plainError(q.answer, (q.callIds || []).map((id) => status.get(id)).find((x) => x >= 400)) };
+  };
+  const finding = (f) => (f.verification?.status === "not-checked" && f.verification.result ? { ...f, verification: { ...f.verification, result: plainError(f.verification.result) } } : f);
+  return { ...(calls ? { calls: calls.map(call) } : {}), ...(questions ? { questions: questions.map(question) } : {}), findings: findings.map(finding) };
+}
+
 /** A map under the present rules, whenever it was saved: one entry per company, standings and counts from its findings.
  * Asks no miner. */
 export function settle(graph) {
@@ -330,7 +381,8 @@ export function settle(graph) {
     return { ...reword(f), amount: f.verification?.failed ? null : spendingAmount(f.statement, (f.evidence || []).find((e) => e?.quote)?.quote, f.amount), component: true };
   });
   const nodes = joined.nodes.map((n) => ((n.money || []).some((m) => components.has(m.findingId)) ? { ...n, money: n.money.filter((m) => !components.has(m.findingId)) } : n));
-  const merged = { ...joined, nodes, findings };
+  const plain = plainSaved({ calls: joined.calls, questions: joined.questions, findings });
+  const merged = { ...joined, ...plain, nodes };
   const seen = applyStanding(merged);
   return companyNames({ ...merged, ...seen, stats: { ...graph.stats, ...stats({ ...seen, findings: merged.findings }) } });
 }
@@ -449,6 +501,98 @@ export function diff(prev, next) {
       .map((n) => ({ id: n.id, name: n.name, from: before.get(n.id).status, to: n.status })),
     addedLinks: next.links.filter((l) => !links.has(l.id)).map((l) => l.id),
     newFindings: next.findings.filter((f) => !seen.has(f.key)).map((f) => ({ id: f.id, statement: f.statement, status: f.status })),
+  };
+}
+
+const sourcesOf = (f) => {
+  const seen = new Map();
+  for (const e of f.evidence || []) {
+    if (!e?.url && !e?.publisher && !e?.quote) continue;
+    const url = /^https:\/\//.test(e.url || "") ? e.url : null;
+    const key = url || `${e.publisher}|${e.quote}`;
+    if (!seen.has(key)) seen.set(key, { url, publisher: e.publisher || null, publishedAt: e.publishedAt || null, quote: e.quote ? String(e.quote).slice(0, 240) : null });
+  }
+  return [...seen.values()].slice(0, 3);
+};
+
+/**
+ * What a run that was not saved found, set against the saved map. Nothing is stored. An entry the run does not hold is
+ * only one it did not confirm, never one that is no longer affected. `finished: false` is a run whose end never
+ * arrived: its amounts and prices are not all in, so those are not compared. Null when no source answered.
+ */
+export function runFindings(saved, run, { reason = null, finished = true } = {}) {
+  if (!saved?.nodes || !run?.nodes) return null;
+  // The same calls the guard counts: extras and earlier answers say nothing about how this run went.
+  const calls = (run.calls || []).filter((c) => !c.optional && !c.reused);
+  const answered = calls.filter((c) => c.ok).length;
+  if (!answered && (calls.length || !finished)) return null;
+  const rank = (status) => STATUS[status]?.rank ?? 9;
+  const change = diff({ ...saved, findings: saved.findings || [] }, { ...run, links: run.links || [], findings: run.findings || [] });
+  const origin = saved.nodes.find((n) => n.depth === 0)?.id;
+  const now = new Map(run.nodes.map((n) => [n.id, n]));
+  const added = new Set(change.addedNodes);
+  const fresh = new Set(change.newFindings.map((f) => f.id));
+  const entry = (n) => ({ id: n.id, name: n.name, status: n.status });
+  const notConfirmed = saved.nodes.flatMap((n) => {
+    const m = now.get(n.id);
+    if (!m) return n.id === origin ? [] : [{ ...entry(n), lacks: ["entry"] }];
+    const lacks = [
+      rank(m.status) > rank(n.status) && "status",
+      finished && (m.money?.length || 0) < (n.money?.length || 0) && "amount",
+      finished && n.market && !m.market && "share price move",
+      finished && n.price && !m.price && "share price",
+    ].filter(Boolean);
+    return lacks.length ? [{ ...entry(n), lacks, ...(lacks.includes("status") ? { seen: m.status } : {}) }] : [];
+  });
+  const short = new Set(notConfirmed.map((n) => n.id));
+  return {
+    finished,
+    reason,
+    checks: { answered, failed: calls.length - answered, total: calls.length, notReached: finished ? run.stats?.deferred || 0 : 0 },
+    newOrganisations: run.nodes.filter((n) => added.has(n.id) && n.kind === "organisation").map(entry),
+    // A weaker status is not a change the run can vouch for: it is listed as not confirmed.
+    statusChanges: change.statusChanges.filter((c) => rank(c.to) <= rank(c.from)),
+    newFindings: (run.findings || []).filter((f) => fresh.has(f.id)).map((f) => ({ statement: f.statement, status: f.status, sources: sourcesOf(f), method: f.verification?.method || null })),
+    confirmed: saved.nodes.filter((n) => n.id !== origin && now.has(n.id) && !short.has(n.id)).map(entry),
+    notConfirmed,
+  };
+}
+
+export const foundNothingNew = (found) => !found.newOrganisations.length && !found.statusChanges.length && !found.newFindings.length;
+
+/** The first line: how many checks answered, and why the saved map stands. */
+export function runHeadline({ finished, reason, checks }) {
+  const { answered, failed, total, notReached } = checks;
+  const first = `${answered} of ${total} ${total === 1 ? "check" : "checks"} answered.`;
+  const went = [failed ? `${failed} failed` : "", notReached ? `${notReached} ${notReached === 1 ? "question was" : "questions were"} not reached` : ""].filter(Boolean).join(" and ");
+  if (!finished) return `${first}${went ? ` ${went}.` : ""} The run stopped before it finished, so the saved map was not replaced. This is what had arrived.`;
+  // A map is kept for another reason than a failed or missed check only rarely, and then that reason is said.
+  const other = reason && !reason.startsWith("The run was incomplete") ? reason : null;
+  const kept = !other
+    ? went ? `${went}, so the saved map was not replaced.` : "The saved map was not replaced."
+    : `${went ? `${went}. ` : ""}${other.includes("replaced") ? other : `${other.replace(/\.$/, "")}, so the saved map was not replaced.`}`;
+  return `${first} ${kept} This is what the run found.`;
+}
+
+export function runNote({ finished, checks }) {
+  const what = !finished ? "Unfinished run." : checks.failed || checks.notReached ? "From an incomplete run." : "From a run that was not saved.";
+  return `${what} Seen only in this visit and not saved. "Not confirmed in this run" does not mean no longer affected.`;
+}
+
+/** The same findings, short enough to hand to another program. */
+export function runSummary(found) {
+  const names = (list) => list.map((n) => n.name);
+  return {
+    says: runHeadline(found),
+    note: runNote(found),
+    checks: found.checks,
+    nothingNew: foundNothingNew(found),
+    newOrganisations: names(found.newOrganisations),
+    changedStatuses: found.statusChanges.map((c) => ({ name: c.name, from: c.from, to: c.to })),
+    newFindings: found.newFindings.slice(0, 12).map((f) => ({ statement: f.statement, status: f.status, sources: f.sources.map((s) => s.url || s.publisher).filter(Boolean) })),
+    ...(found.newFindings.length > 12 ? { moreNewFindings: found.newFindings.length - 12 } : {}),
+    confirmedAgain: names(found.confirmed),
+    notConfirmedInThisRun: names(found.notConfirmed),
   };
 }
 
