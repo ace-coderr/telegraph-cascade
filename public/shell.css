@@ -474,6 +474,9 @@ button.company:hover {
     inset: 0 0 calc(var(--bar) + env(safe-area-inset-bottom)) 0;
     border-left: 0;
     border-radius: 24px 24px 0 0;
+    /* The menu under it is see-through, so nothing may run past the panel's own foot. */
+    overflow: hidden;
+    container: panel / size;
   }
   .sheet-head {
     display: grid;
@@ -504,12 +507,15 @@ button.company:hover {
     padding: 8px 18px 4px;
     border-top: 1px solid var(--line);
   }
-  /* The box is one line until something is typed, so the examples under it are on screen. */
-  .ask-home textarea {
-    min-height: 42px;
+  .hacks-lead .to-ask {
+    display: inline-flex;
   }
-  .ask-home.typed textarea {
-    min-height: 70px;
+  .hacks-lead .lead {
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+  .try-chip {
+    min-height: 36px;
   }
   .used {
     margin: 2px 14px 4px;
@@ -674,6 +680,13 @@ button.company:hover {
     font-size: 12px;
   }
 }
+/* While the panel is very short, pulled down or still opening, there is room for the grip and the button only. This
+   goes by the panel's height at that moment, not by where it is heading. */
+@container panel (max-height: 212px) {
+  .sheet-body > :is(.used, .ask-status) {
+    display: none;
+  }
+}
 /* Landscape phones: the sheet becomes a side panel so the map keeps its height. */
 @media (max-width: 899px) and (orientation: landscape) and (max-height: 520px) {
   :root {
@@ -780,27 +793,72 @@ button.company:hover {
 
 /* Named in a statement that does not say it happened: the entry, why in one line, and the statement itself. */
 /* The way in on the home page, and the example sentences. */
+/* The main screen: the hacks first, then the box for the visitor's own work and the examples. */
+.hacks {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+.case-list > [hidden] {
+  display: none;
+}
+.hacks .case {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 7px 8px;
+}
+.hacks .org-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.hacks .case-copy {
+  gap: 1px;
+}
+.case-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hacks .case-title {
+  line-height: 1.35;
+}
+.hacks .case-meta {
+  gap: 2px 8px;
+  margin-top: 1px;
+}
+.show-all {
+  justify-self: start;
+  min-height: 32px;
+}
+.to-ask {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+}
 .ask-home {
   display: grid;
-  gap: 10px;
-  padding-bottom: 18px;
+  gap: 8px;
+  padding-top: 12px;
   margin-bottom: 18px;
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
 }
-.ask-home .brief-head {
-  margin: 0;
+.ask-home h2 {
+  font-size: 16px;
+  line-height: 1.3;
 }
-.hacks-head h2 {
-  font-size: 19px;
+.ask-home textarea {
+  min-height: 42px;
 }
-/* The examples on the main screen: short chips, each with the icon of the page it opens. */
+.ask-home.typed textarea {
+  min-height: 70px;
+}
+/* The examples on the main screen: small chips that wrap side by side. */
 .try {
   display: grid;
-  gap: 8px;
-  margin-top: 2px;
-}
-.try h2 {
-  font-size: 15px;
+  gap: 6px;
 }
 .try-list {
   display: flex;
@@ -816,20 +874,18 @@ button.company:hover {
 .try-chip {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   max-width: 100%;
-  min-height: 36px;
-  padding: 7px 13px 7px 11px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
+  min-height: 32px;
+  padding: 5px 11px;
+  border: 1px solid color-mix(in srgb, var(--ink) 42%, transparent);
+  border-radius: 16px;
   background: var(--soft);
-  font-size: 13px;
-  font-weight: 560;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 580;
   line-height: 1.3;
+  text-align: left;
   transition: background var(--t-fast), border-color var(--t-fast);
-}
-.try-chip .icon {
-  color: var(--accent);
 }
 .try-chip:hover {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -927,9 +983,13 @@ button.company:hover {
   overflow-wrap: anywhere;
 }
 
-/* What is being waited for. It has its own space above the guide, so it cannot scroll away or cover a control. */
+/* What is being waited for. It has its own space above the guide, so it cannot scroll away or cover a control. On a
+   short screen it gives up height and scrolls, so that the button under the guide is never pushed off the panel. */
 .ask-status {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   position: relative;
   z-index: 3;
   display: grid;

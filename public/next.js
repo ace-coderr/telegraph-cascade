@@ -4,6 +4,7 @@
 // they rely on, so it asks nobody. The steps are Cascade's own suggestions: ordinary preparation, not advice on a
 // particular business, and never a sign that something is about to fail.
 import { leaning } from "./cases.js";
+import { service, aService } from "./words.js";
 
 const DO = {
   supplies: "Ask your main supplier what happens if they cannot deliver, and write down one other place you could buy from.",
@@ -32,10 +33,10 @@ export function nextSteps(result) {
       const why = hit
         ? `${hit.name} was ${hit.standing === "origin" ? "where an incident on record began" : "affected by an incident on record"}, and you may rely on it.`
         : on.length
-          ? `By the AI services' account, ${list(on.length > 3 ? [...on.slice(0, 2), `${on.length - 2} other things`] : on)} ${on.length > 1 ? "lean" : "leans"} on it too.`
+          ? `By the ${service()}s' account, ${list(on.length > 3 ? [...on.slice(0, 2), `${on.length - 2} other things`] : on)} ${on.length > 1 ? "lean" : "leans"} on it too.`
           : n.agreed
-            ? "Both AI services named it."
-            : "One AI service named it.";
+            ? `Both ${service()}s named it.`
+            : `One ${service()} named it.`;
       return { kind: n.kind, label: n.label, what: n.said[0].what, why, do: DO[n.kind], score: (hit ? 4 : 0) + Math.min(3, on.length) + (n.agreed ? 1.5 : 0) - i / 100 };
     })
     .sort((a, b) => b.score - a.score)

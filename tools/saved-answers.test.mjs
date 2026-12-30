@@ -159,7 +159,7 @@ test("Through the address, two runs with no readable answer are free and the thi
     return JSON.parse(out);
   };
   try {
-    for (let i = 1; i <= 8; i++) assert.match((await post(`I mend kites, try ${i}`)).error, /Neither AI service/, `try ${i}`);
+    for (let i = 1; i <= 8; i++) assert.match((await post(`I mend kites, try ${i}`)).error, /Neither Telegraph service/, `try ${i}`);
     assert.match((await post("I mend kites, try 9")).limited, /6 runs of your own situation/);
   } finally {
     globalThis.fetch = real;

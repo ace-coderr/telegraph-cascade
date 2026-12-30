@@ -9,7 +9,7 @@
 //   what is on record         an organisation they named that appears in a saved incident map, with that map's own standing
 //   what happened near you    grid events AEMO reported in a state the person gave
 import { createHash } from "node:crypto";
-import { ask } from "./telegraph.js";
+import { ask, transport } from "./telegraph.js";
 import { MINERS, readPort, readHeadlines } from "./capabilities.js";
 import { gridExposure, domainExposure, cleanDomain } from "./footprint.js";
 import { townPlace } from "./grid.js";
@@ -790,6 +790,6 @@ export async function situation({ text, answers = [], domain = "", env = process
     delays,
     calls: [one.provenance, two.provenance, power.call, ...(domRes.calls || []), portRes.call, intelRes.call].filter(Boolean),
     coverage: { maps: coverage.maps.length, missed: coverage.missed, incomplete: !!coverage.incomplete },
-    note: `The two AI services answer from general knowledge and give no source. Treat what they suggest as a list to check, not as fact.${coverage.missed ? ` ${coverage.missed} saved map${coverage.missed === 1 ? "" : "s"} could not be read, so coverage of past incidents is incomplete.` : ""}${coverage.incomplete ? " The list of found incidents could not be checked, so coverage is incomplete." : ""}`,
+    note: `The two ${transport(env).startsWith("telegraph") ? "Telegraph" : "AI"} services answer from general knowledge and give no source. Treat what they suggest as a list to check, not as fact.${coverage.missed ? ` ${coverage.missed} saved map${coverage.missed === 1 ? "" : "s"} could not be read, so coverage of past incidents is incomplete.` : ""}${coverage.incomplete ? " The list of found incidents could not be checked, so coverage is incomplete." : ""}`,
   };
 }

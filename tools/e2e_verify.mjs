@@ -46,7 +46,7 @@ browser.newContext = async (options) => {
   const ctx = await openContext(options);
   await ctx.exposeBinding("__printed", ({ page }, text) => printed.add(`${new URL(page.url()).pathname}: ${text}`));
   await ctx.addInitScript(() => {
-    const bad = /(?<![\w.])(null|undefined|NaN)(?!\w)/;
+    const bad = /(?<![\w.])(null|undefined|NaN)(?!\w)|\$\{/;
     const code = "script, style, pre, code";
     const said = ["aria-label", "title", "placeholder", "alt", "value"];
     const look = (node) => {
@@ -114,6 +114,12 @@ const viewports = [
 const axe = fs.readFileSync("node_modules/axe-core/axe.min.js", "utf8");
 const nodes = (page) => page.locator(".stage .node").count();
 const settle = (page) => page.waitForFunction(() => document.querySelectorAll(".stage .node").length > 3, null, { timeout: 20000 });
+
+// The list of hacks starts with a few; the rest are behind one button.
+const showAll = async (page) => {
+  const more = page.getByRole("button", { name: /^Show all \d+ hacks$/ });
+  if (await more.count()) await more.click();
+};
 
 // A recorded live run played back to the page, so no miner is called. The screen must end on the result.
 const saved = JSON.parse(fs.readFileSync("public/data/cascades/au-woolworths-dc.json", "utf8"));
@@ -197,6 +203,7 @@ async function keptRunJourney(page, mobile, theme) {
   // Opening another incident lets it go, and coming back does not return it.
   await investigate();
   await page.locator("#rail").getByRole("link", { name: "Current hacks" }).click();
+  await showAll(page);
   await page.locator(".case", { hasText: "Yotpo" }).click();
   await page.waitForFunction(() => /Yotpo/.test(document.querySelector("#right h1")?.textContent || ""), null, { timeout: 20000 });
   assert.equal(await card.count(), 0, "it belongs to the other incident");
@@ -362,11 +369,11 @@ async function checkReportJourney(page, mobile) {
   assert.match(await box.innerText(), /Two checks through Telegraph, up to 0\.02 test USDC/);
   const [resp] = await Promise.all([page.waitForResponse((r) => r.url().includes("/api/investigate") && r.request().method() === "POST"), box.getByRole("button", { name: "Check this report" }).click()]);
   assert.ok(resp.ok());
-  await box.getByText("An AI service could not confirm this report. That does not mean it is false.").waitFor({ timeout: 15000 });
+  await box.getByText("A Telegraph service could not confirm this report. That does not mean it is false.").waitFor({ timeout: 15000 });
   assert.equal(asked.length, 1, "the submit sent exactly one request");
   assert.equal(asked[0].action, "check-report");
   assert.equal(asked[0].findingId, "f23", "the request was for the selected report");
-  assert.match(await box.innerText(), /A second AI service scored the wording 9\.8\/10/);
+  assert.match(await box.innerText(), /A second Telegraph service scored the wording 9\.8\/10/);
   assert.match(await box.innerText(), /not a probability or a check of the facts/, "the trust boundary is stated");
   assert.doesNotMatch(await box.innerText(), /miner|Fourcast|Cognivern/i, "names stay under How this works");
   await box.locator("details summary", { hasText: "How this works" }).click();
@@ -386,7 +393,7 @@ async function checkReportJourney(page, mobile) {
     await box.locator(":scope > summary").click();
   }
   assert.equal(await picker.inputValue(), f23, "the f23 selection survived the rebuild");
-  assert.match(await box.innerText(), /A second AI service scored the wording 9\.8\/10/, "the same check is still shown");
+  assert.match(await box.innerText(), /A second Telegraph service scored the wording 9\.8\/10/, "the same check is still shown");
   assert.equal(asked.length, 1, "reopening asked nothing again");
   console.log("Report check journey passed", page.viewportSize(), asked.length);
   await page.unroute(/\/api\/investigate/);
@@ -784,7 +791,8 @@ try {
         await page.getByRole("button", { name: "More", exact: true }).click();
         for (const name of ["Replay by date", "Forecast scores", "For developers"]) assert.ok(await page.locator("#rail").getByRole("link", { name }).isVisible(), `${name} is in the phone menu`);
         await page.getByRole("button", { name: "More", exact: true }).click();
-        await page.locator(".case", { hasText: "Yotpo" }).click();
+        await showAll(page);
+  await page.locator(".case", { hasText: "Yotpo" }).click();
         await page.waitForFunction(() => /Yotpo/.test(document.querySelector(".panel.right h1")?.textContent || ""), null, { timeout: 20000 });
         await page.locator(".sheet-grip").click();
         await page.waitForTimeout(700);
@@ -844,9 +852,22 @@ try {
       assert.deepEqual(words.filter((x) => !x.fits), [], "every word fits at 360 px");
       await page.setViewportSize({ width: w, height: h });
     }
-    // The way in sits above the list of hacks.
+    // The hacks come first: three of them, then all of them with the real number, then the box for the visitor's work.
     const box = page.getByLabel("Tell us what you do");
-    assert.ok((await box.boundingBox()).y < (await page.locator(".case").first().boundingBox()).y);
+    const all = await page.locator(".hacks a.case").count();
+    assert.equal(await page.locator(".hacks a.case:visible").count(), 3);
+    assert.ok((await box.boundingBox()).y > (await page.locator(".hacks a.case:visible").last().boundingBox()).y);
+    const show = page.getByRole("button", { name: `Show all ${all} hacks` });
+    assert.equal(await show.getAttribute("aria-expanded"), "false");
+    await show.click();
+    assert.equal(await page.locator(".hacks a.case:visible").count(), all);
+    await page.getByRole("button", { name: "Show fewer hacks" }).click();
+    assert.equal(await page.locator(".hacks a.case:visible").count(), 3);
+    // Pressing a hack shows it on the map and opens it.
+    await page.locator(".hacks a.case").nth(1).click();
+    await page.waitForFunction(() => location.pathname === "/affected");
+    await page.locator("#rail").getByRole("link", { name: "Current hacks" }).click();
+    await page.waitForSelector(".ask-home");
     if (mobile) {
       // Tapping the box brings the button into view.
       await box.tap();
@@ -1248,17 +1269,41 @@ try {
       await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
       await home();
       await page.waitForTimeout(1200);
-      // As the page opens, without scrolling: the title, the box and at least the first two examples, above the map.
+      // As the page opens, without scrolling. A computer: the heading, three hacks, the box and the first row of examples.
+      // A phone: the heading, the link to the box, two hacks, and the map above the panel.
       const inView = await page.evaluate(() => {
         const bottom = Math.min(document.querySelector("#step-foot").getBoundingClientRect().top, innerHeight);
         const top = document.querySelector("#scroll").getBoundingClientRect().top;
-        const all = [".ask-home h1", ".ask-home textarea", ".try h2"].map((q) => document.querySelector(q)).concat([...document.querySelectorAll(".try-chip")].slice(0, 2));
-        return { hidden: all.filter((e) => e.getBoundingClientRect().top < top || e.getBoundingClientRect().bottom > bottom).map((e) => e.textContent), scrolled: document.querySelector("#scroll").scrollTop, sheet: document.querySelector("#sheet").getBoundingClientRect().top };
+        const whole = (e) => e.getBoundingClientRect().height > 0 && e.getBoundingClientRect().top >= top - 1 && e.getBoundingClientRect().bottom <= bottom + 1;
+        const chips = [...document.querySelectorAll(".try-chip")].filter((b) => b.offsetParent);
+        const row = chips.filter((b) => Math.abs(b.getBoundingClientRect().top - chips[0].getBoundingClientRect().top) < 2);
+        return {
+          heading: whole(document.querySelector(".hacks-lead h1")),
+          hacks: [...document.querySelectorAll(".hacks a.case")].filter(whole).length,
+          link: whole(document.querySelector(".to-ask")),
+          box: whole(document.querySelector(".ask-home textarea")),
+          examples: row.every(whole),
+          order: [".hacks-lead h1", ".hacks a.case", ".ask-home h2", ".ask-home textarea", ".ask-home .btn", ".try-chip"].map((q) => document.querySelector(q)).every((e, i, all) => !i || all[i - 1].compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING),
+          scrolled: document.querySelector("#scroll").scrollTop,
+          sheet: document.querySelector("#sheet").getBoundingClientRect().top,
+        };
       });
-      assert.deepEqual([inView.hidden, inView.scrolled], [[], 0], `${where}: in view as the page opens`);
+      assert.deepEqual([inView.heading, inView.order, inView.scrolled], [true, true, 0], `${where}: the hacks heading leads`);
       if (mobile) {
+        assert.ok(inView.hacks >= 2 && inView.link, `${where}: two hacks and the link are in view (${inView.hacks}, ${inView.link})`);
         assert.ok(inView.sheet > 250, `${where}: the map is still in view (the sheet starts at ${inView.sheet})`);
         assert.ok(await page.locator("#rail .rail-steps a").first().isVisible());
+        // The link goes to the box and the examples.
+        await page.getByRole("button", { name: "Or tell us what you do" }).click();
+        await page.waitForTimeout(900);
+        assert.ok(await page.evaluate(() => {
+          const foot = document.querySelector("#step-foot").getBoundingClientRect().top;
+          return [".ask-home h2", ".ask-home textarea", ".try-chip"].every((q) => document.querySelector(q).getBoundingClientRect().bottom <= foot);
+        }), `${where}: the link brings the box and examples into view`);
+        await page.locator("#scroll").evaluate((n) => (n.scrollTop = 0));
+      } else {
+        assert.ok(inView.hacks >= 3 && inView.box && inView.examples, `${where}: three hacks, the box and a row of examples are in view (${inView.hacks}, ${inView.box}, ${inView.examples})`);
+        assert.ok(!(await page.locator(".to-ask").isVisible()));
       }
       if (process.env.CASCADE_SHOTS) await page.screenshot({ path: `${process.env.CASCADE_SHOTS}/main-${mobile ? "phone" : "computer"}-${theme}.png` });
       assert.equal(await page.locator(".try-chip:visible").count(), 5);
@@ -1412,9 +1457,25 @@ try {
       near.length = 0;
       await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
       await page.locator(".try-chip", { hasText: "cafe" }).click();
-      await page.locator(".answer-made", { hasText: "Saved answer, made 29 Dec at 03:04 UTC." }).waitFor({ timeout: 20000 });
+      await page.locator(".answer-made", { hasText: "Saved answer, made 29 Dec 2026 at 03:04 UTC." }).waitFor({ timeout: 20000 });
       await page.waitForTimeout(500);
       assert.ok(near.length && near.every((q) => q.includes("kept=1")), `${where}: ${near.join(" ")}`);
+
+      // A what-if result kept from an earlier run says so, with its date.
+      await page.unroute("**/api/detonate");
+      await page.route("**/api/detonate", async (r) => {
+        if (r.request().method() !== "POST") return r.continue();
+        const sent = r.request().postDataJSON();
+        assert.equal(sent.example, true, "a pressed example says it is one");
+        const res = await r.fetch({ postData: { ...sent, example: false } });
+        const j = await res.json();
+        j.result.saved = { at: "2026-12-28T10:12:00.000Z", why: "limit" };
+        await r.fulfill({ response: res, json: j });
+      });
+      await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
+      await page.locator(".try-chip", { hasText: "AWS" }).click();
+      await page.locator(".brief.sim .saved-note", { hasText: "The limit on new runs is reached, so this is the result saved on 28 Dec 2026 at 10:12 UTC." }).waitFor({ timeout: 45000 });
+      assert.ok(await status.isHidden());
 
       // Investigate now, refused for the day.
       await page.route(/\/api\/cascade\?.*live=1/, (r) => r.fulfill({ status: 200, contentType: "text/event-stream", body: sse("hello", { transport: "direct-endpoint" }) + sse("result", { graph: held, limited: limit }) }));
@@ -1429,6 +1490,94 @@ try {
       await ctx.close();
     }
   console.log("Limit and saved-example journeys passed: 1440x900 and 390x844, both themes");
+
+  // Where the server's calls go through Telegraph the screen says so, and where they do not it never does.
+  for (const through of [true, false]) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
+    const page = await ctx.newPage();
+    await page.route("https://**/*", (r) => r.abort());
+    await page.route("**/api/cascade", async (r) => {
+      const res = await r.fetch();
+      await r.fulfill({ response: res, json: { ...(await res.json()), transport: through ? "telegraph-key" : "direct-endpoint" } });
+    });
+    let answer;
+    let held = new Promise((r) => (answer = r));
+    let one = false;
+    await page.route("**/api/situation", async (r) => (await held, r.fulfill({ json: situationReply(r.request().postDataJSON(), one) })));
+    await page.route("**/api/situation?*", (r) => r.fulfill({ json: { ok: false } }));
+    await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => !/Checking/.test(document.querySelector("#net").textContent), null, { timeout: 30000 });
+    const note = await page.locator(".panel.left").innerText();
+    assert.match(note, through ? /go to two outside AI services through Telegraph, so leave out names and anything private/ : /go to two outside AI services, so leave out names and anything private/);
+    await page.getByLabel("What you do").fill("I sell flowers in Geelong");
+    await page.locator("#step-foot").getByRole("button", { name: "Show what I depend on" }).click();
+    await page.locator("#ask-status .spinner").waitFor();
+    assert.equal((await page.locator("#ask-status").innerText()).trim(), through ? "Requesting specialist intelligence from Telegraph. It can take up to 30 seconds." : "Asking two AI services what this relies on. It can take up to 30 seconds.");
+    answer();
+    await page.waitForSelector(".brief.about");
+    await unfold(page);
+    let said = await page.locator(".brief.about").innerText();
+    assert.match(said, through ? /Two Telegraph services were asked/ : /Two AI services were asked/);
+    assert.match(said, /Suggested by AI, not checked/);
+    assert.doesNotMatch(said, through ? /AI services?\b/ : /Telegraph/, `${through ? "Telegraph" : "direct"}: ${said.match(/.{60}(AI services?|Telegraph).{60}/s)?.[0]}`);
+    assert.doesNotMatch(said, /Telegraph (has )?checked|checked by Telegraph/i);
+    one = true;
+    held = Promise.resolve();
+    await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => !/Checking/.test(document.querySelector("#net").textContent), null, { timeout: 30000 });
+    await page.getByLabel("What you do").fill("I bake bread in Adelaide");
+    await page.locator("#step-foot").getByRole("button", { name: "Show what I depend on" }).click();
+    await page.waitForSelector(".brief.about");
+    assert.equal(await page.locator(".brief.about > .notice").innerText(), `Only one of the two ${through ? "Telegraph" : "AI"} services gave an answer that could be read, so nothing here has a second opinion.`);
+    await ctx.close();
+  }
+  console.log("Telegraph wording journeys passed");
+
+  // The button at the foot of every page stays wholly above the menu: as the panel opens, at every height, and after
+  // a refusal has put a long message over it. A phone with its browser bars showing is shorter than the screen.
+  for (const [w, h] of [[390, 844], [390, 664], [375, 548], [320, 568]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.route("https://**/*", (r) => r.abort());
+    const limit = "The site's limit of 30 paid runs a day, for all visitors together, is reached. The count resets at 00:00 UTC.";
+    await page.route("**/api/{situation,detonate}", (r) => (r.request().method() === "POST" ? r.fulfill({ status: 429, json: { ok: false, limited: limit, error: limit } }) : r.continue()));
+    const over = () => page.evaluate(async () => {
+      let worst = -1000;
+      for (let i = 0; i < 25; i++) {
+        const menu = document.querySelector("#rail").getBoundingClientRect().top;
+        for (const e of document.querySelectorAll(".sheet-body > #step-foot :is(button, a, i)")) {
+          const r = e.getBoundingClientRect();
+          if (r.height) worst = Math.max(worst, r.bottom - menu);
+        }
+        // Nothing of the panel may show below its own foot, through the see-through menu.
+        if (getComputedStyle(document.querySelector(".sheet-body")).overflow !== "hidden") worst = 1000;
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      return Math.round(worst);
+    });
+    const through = async (what) => {
+      assert.ok((await over()) <= 0, `${w}x${h} ${what}: the button is above the menu`);
+      for (let tap = 1; tap <= 3; tap++) {
+        const grip = await page.locator(".sheet-grip").boundingBox();
+        await page.touchscreen.tap(grip.x + grip.width / 2, grip.y + grip.height / 2);
+        assert.ok((await over()) <= 0, `${w}x${h} ${what}, tap ${tap}: the button is above the menu`);
+      }
+    };
+    for (const route of routes) {
+      await page.goto(`${base}${route}`, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector("#rail");
+      await page.waitForTimeout(300);
+      await through(route);
+    }
+    for (const [route, name] of [["/detonate", /Microsoft has a very bad day/], ["/footprint", /I run a small cafe in Hobart/]]) {
+      await page.goto(`${base}${route}`, { waitUntil: "domcontentloaded" });
+      await page.getByRole("button", { name }).first().click();
+      await page.locator("#ask-status", { hasText: "limit of 30 paid runs" }).waitFor({ timeout: 20000 });
+      await through(`${route} after a refusal`);
+    }
+    await ctx.close();
+  }
+  console.log("Foot button journeys passed: four phone sizes, every page, opening and after a refusal");
 
   // An example whose target is missing is not shown, and no choice in "What fails" is cut off.
   for (const [w, h] of [[360, 640], [390, 844], [1440, 900]]) {
@@ -1461,7 +1610,7 @@ try {
     assert.match(await page.locator(".used-by").innerText(), /^Used by \d+ organisations on our maps\.$/);
     await ctx.close();
   }
-  assert.deepEqual([...printed], [], "no page prints null, undefined or NaN");
+  assert.deepEqual([...printed], [], "no page prints null, undefined, NaN or an unfilled ${...}");
   console.log("Headless Chrome E2E (4 viewports x 2 themes x 9 routes, guided steps, CSP, axe, journeys, reduced motion): ALL PASSED");
 } finally {
   await browser.close();

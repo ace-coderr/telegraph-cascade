@@ -4,6 +4,8 @@
 // Worked out in the page from what the two miners said and from figures the person can change. No miner is asked, and
 // nothing here is a forecast: the starting figures are Cascade's, and every one of them can be edited.
 
+import { service, aService } from "./words.js";
+
 export const CASES = { best: "Best case", baseline: "Baseline", worst: "Worst case" };
 /** How far each case follows the chain: only the thing itself, what leans on it directly, or all the way. */
 const REACH = { best: 0, baseline: 1, worst: Infinity };
@@ -128,7 +130,7 @@ export function caseMap(result, a) {
     ],
     links: [
       ...(c.thing.back ? [] : [link(c.thing.kind, "you", `You rely on ${c.thing.said[0].what}`, hit ? {} : { status: "unknown", standing: "possible" })]),
-      ...c.also.flatMap((x) => [link(x.from, x.kind, `An AI service says it relies on ${x.words}`), link(x.kind, "you", `You rely on ${x.label.toLowerCase()}`, hit ? {} : { status: "unknown", standing: "possible" })]),
+      ...c.also.flatMap((x) => [link(x.from, x.kind, `${aService()} says it relies on ${x.words}`), link(x.kind, "you", `You rely on ${x.label.toLowerCase()}`, hit ? {} : { status: "unknown", standing: "possible" })]),
       ...rest.map((n) => link(n.kind, "you", `You rely on ${n.said[0].what}`, { status: "unknown", standing: "possible" })),
       ...c.notice.map((n) => link("you", n.kind, `${n.said[0].what} rely on you`)),
     ],

@@ -39,12 +39,10 @@ export const idOf = (asked, env = process.env) => fingerprint(asked, env).asked;
 export const keptAs = (asked, env = process.env) => fingerprint(asked, env).id;
 const file = (id) => `cascade/answers/${id}.json`;
 
-/** The saved answer for this question, or null. */
-export async function recall(asked, env = process.env, now = Date.now()) {
-  const { id, key } = fingerprint(asked, env);
+/** A stored answer, read for the question it belongs to, or null. */
+function unseal(asked, kept, env) {
+  const { key } = fingerprint(asked, env);
   try {
-    const kept = env.BLOB_READ_WRITE_TOKEN ? await readState(file(id)) : memory.get(file(id));
-    if (!kept || !(now < kept.until)) return null;
     const open = createDecipheriv("aes-256-gcm", key, Buffer.from(kept.iv, "base64"));
     open.setAuthTag(Buffer.from(kept.tag, "base64"));
     const result = JSON.parse(Buffer.concat([open.update(Buffer.from(kept.data, "base64")), open.final()]).toString());
@@ -63,6 +61,24 @@ export async function recall(asked, env = process.env, now = Date.now()) {
   }
 }
 
+/** The saved answer for this question, or null. */
+export async function recall(asked, env = process.env, now = Date.now()) {
+  const { id } = fingerprint(asked, env);
+  try {
+    const kept = env.BLOB_READ_WRITE_TOKEN ? await readState(file(id)) : memory.get(file(id));
+    return kept && now < kept.until ? unseal(asked, kept, env) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** How an example's answer is kept, for the store that also shows it when it is more than a day old. */
+export const exampleStore = (asked, env = process.env) => ({
+  name: file(fingerprint(asked, env).id),
+  open: (stored) => unseal(asked, stored, env),
+  seal: (result, now) => sealed(asked, result, env, now),
+});
+
 /** Whether this question was answered in the last day, however long its answer is shown for. */
 export async function answeredBefore(asked, env = process.env, now = Date.now()) {
   const { id } = fingerprint(asked, env);
@@ -76,7 +92,20 @@ export async function answeredBefore(asked, env = process.env, now = Date.now())
 
 /** Keeps an answer for its question. Never throws: an answer that cannot be kept is simply asked for again. */
 export async function remember(asked, result, env = process.env, now = Date.now()) {
-  const { id, key } = fingerprint(asked, env);
+  const { id } = fingerprint(asked, env);
+  try {
+    const kept = sealed(asked, result, env, now);
+    if (!env.BLOB_READ_WRITE_TOKEN) {
+      if (memory.size > 200) memory.clear();
+      return void memory.set(file(id), kept);
+    }
+    await put(file(id), JSON.stringify(kept), { access: "private", contentType: "application/json", allowOverwrite: true, abortSignal: AbortSignal.timeout(8000) });
+  } catch {}
+}
+
+/** What is written for an answer: encrypted, with the person's words taken out first. */
+function sealed(asked, result, env, now) {
+  const { key } = fingerprint(asked, env);
   const { about, answers, domain, ok, ...rest } = result;
   const stored = {
     ...rest,
@@ -84,16 +113,9 @@ export async function remember(asked, result, env = process.env, now = Date.now(
     // A call record repeats the question it was sent, so that is left out.
     calls: (rest.calls || []).map(({ question, request, ...c }) => c),
   };
-  try {
-    const iv = randomBytes(12);
-    const seal = createCipheriv("aes-256-gcm", key, iv);
-    const data = Buffer.concat([seal.update(JSON.stringify(stored)), seal.final()]);
-    const full = (rest.heard || []).every((h) => h.usable);
-    const kept = { at: new Date(now).toISOString(), until: now + (isExample(asked) ? EXAMPLE_KEPT_FOR : full ? KEPT_FOR : PARTIAL_FOR), iv: iv.toString("base64"), tag: seal.getAuthTag().toString("base64"), data: data.toString("base64") };
-    if (!env.BLOB_READ_WRITE_TOKEN) {
-      if (memory.size > 200) memory.clear();
-      return void memory.set(file(id), kept);
-    }
-    await put(file(id), JSON.stringify(kept), { access: "private", contentType: "application/json", allowOverwrite: true, abortSignal: AbortSignal.timeout(8000) });
-  } catch {}
+  const iv = randomBytes(12);
+  const seal = createCipheriv("aes-256-gcm", key, iv);
+  const data = Buffer.concat([seal.update(JSON.stringify(stored)), seal.final()]);
+  const full = (rest.heard || []).every((h) => h.usable);
+  return { at: new Date(now).toISOString(), until: now + (isExample(asked) ? EXAMPLE_KEPT_FOR : full ? KEPT_FOR : PARTIAL_FOR), iv: iv.toString("base64"), tag: seal.getAuthTag().toString("base64"), data: data.toString("base64") };
 }

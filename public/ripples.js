@@ -4,6 +4,8 @@
 // suggested that appear on a saved map, and incidents in the same industry. Then a small what-if for demand moving
 // to another provider. Pure functions, no DOM: the same module runs in the page and in node tests.
 
+import { service } from "./words.js";
+
 /** Every route between the person and an incident on record: each recorded mention of a named organisation, and each
  *  incident in an analogous industry. The selected incident's routes come first. `industry` means an analogous
  *  industry only, never an established link. */
@@ -192,4 +194,4 @@ export function rippleMap(r, route, g, inputs, days) {
 }
 
 /** What a screen calls one of the two general answers. Their own names are under "How this works". */
-export const aiName = (r, name) => `${r.heard.findIndex((h) => h.miner === name) === 1 ? "Second" : "First"} AI service`;
+export const aiName = (r, name) => `${r.heard.findIndex((h) => h.miner === name) === 1 ? "Second" : "First"} ${service()}`;
