@@ -511,7 +511,7 @@ test("an office and the same office with its state are one body, and two states'
   assert.equal(names(["Fair Trading Act Office"], ["Fair Trading Office"]).length, 2);
 });
 
-test("situation checks #6762 news only for one user-named organisation outside saved maps, never passes domain, and stays inside 0.06", async () => {
+test("situation checks #6762 news only for one user-named organisation outside saved maps, never passes domain, and stays inside COST.situationDns", async () => {
   const { MINERS } = await import("../api/_lib/capabilities.js");
   const { COST } = await import("../api/_lib/budget.js");
   const { withAllowance } = await import("../api/_lib/telegraph.js");
@@ -572,7 +572,7 @@ test("situation checks #6762 news only for one user-named organisation outside s
   assert.equal(failed.r.news.organisation, "GoDaddy");
   assert.match(failed.r.news.miner, /#6762/);
 
-  // 4. Through Telegraph with domain + sea shipping + named unmapped host, total spend stays strictly inside COST.situationDns (0.06).
+  // 4. Through Telegraph with domain + sea shipping + named unmapped host, total spend stays strictly inside COST.situationDns (0.07, with #7052).
   const paidUrls = [];
   const keyEnv = { TELEGRAPH_API_KEY: "tgk_" + "y".repeat(24), TELEGRAPH_URL: "https://node.situation-intel.example" };
   const allowance = { usd: COST.situationDns, spent: 0, closed: false };
@@ -600,6 +600,7 @@ test("situation checks #6762 news only for one user-named organisation outside s
   assert.equal(full.r.news.organisation, "GoDaddy");
   assert.ok(paidUrls.some((u) => u.endsWith(`/engine/ask/${MINERS.news.id}`)), "routes #6762 through Telegraph");
   assert.equal(paidUrls.filter((u) => u.endsWith(`/engine/ask/${MINERS.news.id}`)).length, 1, "asks #6762 at most once");
+  assert.equal(paidUrls.filter((u) => u.endsWith(`/engine/ask/${MINERS.supplyChain.id}`)).length, 1, "asks #7052 once, through Telegraph");
   assert.ok(allowance.spent <= COST.situationDns + 1e-9, `spent ${allowance.spent} stays inside COST.situationDns (${COST.situationDns})`);
 });
 
