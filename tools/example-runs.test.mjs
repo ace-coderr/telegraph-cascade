@@ -229,7 +229,7 @@ test("Through the address, an old situation example is shown at the limit withou
   forgetExamples();
   const answer = JSON.stringify({ needs: [{ kind: "power", what: "electricity", who: [], behind: "", if_lost: "work stops" }], serves: [] });
   const text = "I run a small cafe in Hobart";
-  await withNode((u) => (u.includes("omni-chat") ? { choices: [{ message: { content: answer } }] } : { answer }), async (node) => {
+  await withNode((u) => (u.includes("sidecoo") ? { choices: [{ message: { content: answer } }] } : { answer }), async (node) => {
     const first = await post(handler, "/api/situation", { text });
     assert.equal(first.ok, true, first.error);
     const asked = node.asked;

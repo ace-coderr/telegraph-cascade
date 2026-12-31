@@ -197,16 +197,16 @@ export const MINERS = {
   },
   // Two general models from different builders, asked the same thing so that their answers can be compared. What they
   // say is general knowledge without a source: it is shown as unchecked and never becomes a fact on an incident map.
-  general: {
-    id: "6274",
-    slug: "openai",
-    name: "Telegraph general model",
-    builder: "Telegraph",
-    docs: null,
+  opinion: {
+    id: "7409",
+    slug: "bc-s2p2-micro-02",
+    name: "Telegraph S2P2 Chat & Language Generation Micro-Router",
+    builder: "boowenchen",
+    docs: "https://github.com/boowenchen/telegraph-s2p2",
     intent: "CHAT_COMPLETION_GENERAL",
-    endpoint: "/chat",
-    method: "POST",
-    direct: "https://omni-chat.13.237.89.59.sslip.io/openai-miner/v1/chat/completions",
+    endpoint: "/omni/eval/chat-completion",
+    method: "GET",
+    direct: "https://telegraph-s2p2-miners.sidecoo-b20-guard-worker.workers.dev/omni/eval/chat-completion",
     role: "What a person or business in a described situation relies on, and who relies on them",
     ttl: 3600,
   },
@@ -221,6 +221,21 @@ export const MINERS = {
     method: "GET",
     direct: "https://asuraproof.vercel.app/chat-engine",
     role: "A second, separate answer to the same question, to show where the two agree and differ",
+    ttl: 3600,
+  },
+  // Asked once, and only when one of the two above gave nothing that could be read. Its answer stands in for that
+  // one, so the visitor still has two answers to compare.
+  spareOpinion: {
+    id: "6133",
+    slug: "zkasuran-s2-chat",
+    name: "General assistant replies",
+    builder: "zkasuran",
+    docs: null,
+    intent: "CHAT_COMPLETION_GENERAL",
+    endpoint: "/chat",
+    method: "GET",
+    direct: "https://telegraph-answers.vercel.app/chat",
+    role: "A stand-in answer when one of the two above gave nothing that could be read",
     ttl: 3600,
   },
   // Not registered on Telegraph yet, so it has no miner id and is asked at its public endpoint, labelled as such.

@@ -354,7 +354,7 @@ test("A run with no readable answer does not use one of a visitor's six, twice a
     withBudget(
       0.06,
       async () => {
-        await ask(MINERS.general, { model: "gemini-router", messages: [{ role: "user", content: `question ${sent++}` }] }, { env });
+        await ask(MINERS.opinion, { model: "gemini-router", messages: [{ role: "user", content: `question ${sent++}` }] }, { env });
         return { ok };
       },
       env,

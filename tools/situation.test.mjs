@@ -102,18 +102,18 @@ async function withFetch(reply, fn) {
 }
 test("both miners get the same question, and one failing leaves the other's answer without a claim of agreement", async () => {
   const body = { needs: [need("equipment", "shears"), need("power", "clippers")], serves: [need("customers", "dog owners")] };
-  const both = await withFetch((u) => (u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) }), () => situation({ text: "I groom dogs from a van in Darwin", env: {} }));
+  const both = await withFetch((u) => (u.includes("sidecoo") ? chat(body) : { answer: JSON.stringify(body) }), () => situation({ text: "I groom dogs from a van in Darwin", env: {} }));
   assert.equal(both.r.ok, true);
   assert.equal(both.r.agreed, 3);
   assert.deepEqual(both.r.states, ["NT"]);
   assert.deepEqual(both.r.grid.notCovered, ["NT"]);
   assert.equal(both.r.place.region, "NT");
   assert.match(both.r.place.basis, /not known/);
-  const sent = both.asked.find((x) => x.u.includes("omni-chat")).body;
+  const sent = new URL(both.asked.find((x) => x.u.includes("sidecoo")).u).searchParams.get("question");
   const other = new URL(both.asked.find((x) => x.u.includes("asuraproof")).u).searchParams.get("question");
-  assert.equal(JSON.parse(sent).messages[0].content, other);
+  assert.equal(sent, other);
 
-  const one = await withFetch((u) => (u.includes("omni-chat") ? new Response("no", { status: 401 }) : { answer: JSON.stringify(body) }), () => situation({ text: "I groom dogs from a trailer in Darwin", env: {} }));
+  const one = await withFetch((u) => (u.includes("sidecoo") ? new Response("no", { status: 401 }) : { answer: JSON.stringify(body) }), () => situation({ text: "I groom dogs from a trailer in Darwin", env: {} }));
   assert.equal(one.r.ok, true);
   assert.equal(one.r.agreed, 0);
   assert.deepEqual(one.r.heard.map((h) => h.usable), [false, true]);
@@ -127,7 +127,7 @@ test("a broken downstream list cannot name a provider or cast a vote", async () 
   const broken = `{"needs":${JSON.stringify([need("software", "calendars", ["NAB"])])},"serves":[{"kind":"customers","what":"venues"},"kind":"community"}]}`;
   assert.equal(readAnswer(chat(broken)), null);
   const complete = { needs: [need("software", "bookings")], serves: [need("customers", "venues")] };
-  const { r } = await withFetch((u) => (u.includes("omni-chat") ? chat(broken) : { answer: JSON.stringify(complete) }), () => situation({ text: "I schedule costume fittings for dancers", env: {} }));
+  const { r } = await withFetch((u) => (u.includes("sidecoo") ? chat(broken) : { answer: JSON.stringify(complete) }), () => situation({ text: "I schedule costume fittings for dancers", env: {} }));
   assert.equal(r.ok, true);
   assert.deepEqual(r.heard.map((h) => h.usable), [false, true]);
   assert.deepEqual(r.heard[0].partialNeeds, [{ kind: "software", label: "Software and online services", what: "calendars" }]);
@@ -175,7 +175,7 @@ test("situation reuses #6763 Enrich alongside #6769 SkyClaim DNS without sending
           as_of: "2026-12-28",
         };
       }
-      return u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) };
+      return u.includes("sidecoo") ? chat(body) : { answer: JSON.stringify(body) };
     },
     () => situation({ text: "I import wool blankets and sell them online in Melbourne", domain: "https://myshop.example.com.au/shop", env: {} }),
   );
@@ -194,7 +194,7 @@ test("situation reuses #6763 Enrich alongside #6769 SkyClaim DNS without sending
   assert.equal(checked.r.delays.transport.days.baseline, 2);
   assert.match(checked.r.delays.transport.miner, /#6596/);
   assert.match(checked.r.delays.transport.source, /Port of Melbourne/);
-  const llmSent = checked.asked.find((x) => x.u.includes("omni-chat")).body;
+  const llmSent = new URL(checked.asked.find((x) => x.u.includes("sidecoo")).u).searchParams.get("question");
   assert.ok(!llmSent.includes("myshop.example.com.au"), "domain is kept out of the general miner prompt");
 
   // Failed domain or port miners say not-checked and never fail the situation run.
@@ -203,7 +203,7 @@ test("situation reuses #6763 Enrich alongside #6769 SkyClaim DNS without sending
       if (u.includes("skyclaimpro.vercel.app")) return new Response("Bad gateway", { status: 502 });
       if (u.includes("countersign.ink") && u.includes("/enrich")) return new Response("Bad gateway", { status: 502 });
       if (u.includes("countersign.ink") && u.includes("/port")) return new Response("Bad gateway", { status: 502 });
-      return u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) };
+      return u.includes("sidecoo") ? chat(body) : { answer: JSON.stringify(body) };
     },
     () => situation({ text: "I import wool blankets and sell them online in Perth", domain: "down.example.com.au", env: {} }),
   );
@@ -285,7 +285,7 @@ test("gridDelays uses AEMO outage hours only when an end time is given, and mark
 test("only a town from the fixed list is taken from what a person wrote, so their words go no further", async () => {
   const { townIn, nearby } = await import("../api/_lib/conditions.js");
   const body = { needs: [{ kind: "power", what: "electricity", who: [] }], serves: [] };
-  const read = (text) => withFetch((u) => (u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) }), () => situation({ text, env: {} }));
+  const read = (text) => withFetch((u) => (u.includes("sidecoo") ? chat(body) : { answer: JSON.stringify(body) }), () => situation({ text, env: {} }));
   const said = "I am Jane Citizen and I sell flowers from 12 High Street near Geelong";
   assert.equal((await read(said)).r.town, "Geelong");
   assert.equal((await read("I sell strawberries at a roadside stand in Western Australia")).r.town, null);
@@ -350,7 +350,7 @@ test("a situation names its town on the pin, and asks a port wait only for goods
   const body = { needs: [need("supplies", "flour"), need("transport", "delivery van")], serves: [need("customers", "walk-in buyers")] };
   const reply = (u) => {
     if (u.includes("countersign.ink") && u.includes("/port")) return { port: "Fremantle", wait_hours: 30, sources: ["Fremantle Ports"], as_of: "2026-12-28" };
-    return u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) };
+    return u.includes("sidecoo") ? chat(body) : { answer: JSON.stringify(body) };
   };
   const bakery = await withFetch(reply, () => situation({ text: "I run a small bakery in Perth and take card payments", env: {} }));
   assert.equal(bakery.r.place.city, "Perth");
@@ -376,7 +376,7 @@ test("words that say goods go by sea", async () => {
 
 test("a truck driver and a cafe with takeaway containers are not asked about a port", async () => {
   const body = { needs: [need("supplies", "takeaway containers"), need("transport", "road freight")], serves: [] };
-  const reply = (u) => (u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) });
+  const reply = (u) => (u.includes("sidecoo") ? chat(body) : { answer: JSON.stringify(body) });
   for (const text of ["I'm a truck driver carrying freight between Sydney and Melbourne", "I run a cafe in Hobart and buy takeaway containers"]) {
     const run = await withFetch(reply, () => situation({ text, env: {} }));
     assert.ok(!run.asked.some((x) => x.u.includes("/port")), text);
@@ -423,7 +423,7 @@ test("a reply cut off mid-way says so, and its whole items are kept apart as a p
   assert.equal(cutOff(chat(whole)), false);
   assert.equal(cutOff(chat("I cannot help with that.")), false);
   const complete = { needs: [need("power", "lights")], serves: [need("customers", "drivers")] };
-  const { r } = await withFetch((u) => (u.includes("omni-chat") ? chat('{"needs":[{"kind":"supp') : { answer: JSON.stringify(complete) }), () => situation({ text: "I run a car dealership in Brisbane", env: {} }));
+  const { r } = await withFetch((u) => (u.includes("sidecoo") ? chat('{"needs":[{"kind":"supp') : { answer: JSON.stringify(complete) }), () => situation({ text: "I run a car dealership in Brisbane", env: {} }));
   assert.equal(r.heard[0].why, "Its answer was cut off before the end");
 });
 
@@ -434,7 +434,7 @@ test("words that describe nothing are said to be so, even when one miner makes s
   const complete = JSON.stringify({ needs: [need("power", "lights")], serves: [need("customers", "drivers")] });
   // Different words each time: the same ones would get the answer kept from the run before.
   let n = 0;
-  const run = async (first, second) => (await withFetch((u) => (u.includes("omni-chat") ? chat(first) : { answer: second }), () => situation({ text: `asdf qwerty ${n++}`, env: {} }))).r;
+  const run = async (first, second) => (await withFetch((u) => (u.includes("sidecoo") ? chat(first) : { answer: second }), () => situation({ text: `asdf qwerty ${n++}`, env: {} }))).r;
   const both = await run('{"unclear":true}', '{"unclear":true}');
   assert.deepEqual([both.ok, both.unclear, both.heard[0].why], [false, true, "It could not tell what the words describe"]);
   for (const r of [await run('{"unclear":true}', complete), await run(complete, '{"unclear":true}')]) assert.deepEqual([r.ok, r.unclear], [false, true]);
@@ -533,7 +533,7 @@ test("situation checks #6762 news only for one user-named organisation outside s
       }
       if (u.includes("skyclaimpro.vercel.app")) return { domain: "applefarm.example.com.au", record_type: "NS", has_record: false, dns_status: 3, values: [] };
       if (u.includes("countersign.ink") && u.includes("/enrich")) return { domain: "applefarm.example.com.au", checked_at: "2026-12-28", shared_infrastructure: [] };
-      return u.includes("omni-chat") ? chat(fedexBody) : { answer: JSON.stringify(fedexBody) };
+      return u.includes("sidecoo") ? chat(fedexBody) : { answer: JSON.stringify(fedexBody) };
     },
     () => situation({ text: "I sell apples and use FedEx for deliveries in Victoria", domain: "applefarm.example.com.au", env: {} }),
   );
@@ -551,7 +551,7 @@ test("situation checks #6762 news only for one user-named organisation outside s
   // 2. Organisations already in saved maps (NAB) or only AI-suggested (not named by the user) do not trigger #6762.
   const mappedBody = { needs: [need("payments", "bank account", ["National Australia Bank"]), need("software", "cloud host", ["GoDaddy"])], serves: [] };
   const skipped = await withFetch(
-    (u) => (u.includes("omni-chat") ? chat(mappedBody) : { answer: JSON.stringify(mappedBody) }),
+    (u) => (u.includes("sidecoo") ? chat(mappedBody) : { answer: JSON.stringify(mappedBody) }),
     () => situation({ text: "I run a flower shop using National Australia Bank", env: {} }),
   );
   assert.equal(skipped.r.news, null);
@@ -563,7 +563,7 @@ test("situation checks #6762 news only for one user-named organisation outside s
   const failed = await withFetch(
     (u) => {
       if (u.includes("countersign-intel/search")) return new Response("Bad gateway", { status: 502 });
-      return u.includes("omni-chat") ? chat(godaddyBody) : { answer: JSON.stringify(godaddyBody) };
+      return u.includes("sidecoo") ? chat(godaddyBody) : { answer: JSON.stringify(godaddyBody) };
     },
     () => situation({ text: "My online store is hosted on GoDaddy", env: {} }),
   );

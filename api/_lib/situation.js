@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import { ask, transport } from "./telegraph.js";
 import { MINERS, readPort, readHeadlines } from "./capabilities.js";
+import { OPINIONS } from "./opinions.js";
 import { gridExposure, domainExposure, cleanDomain } from "./footprint.js";
 import { townPlace } from "./grid.js";
 import { core, listed } from "./entities.js";
@@ -741,8 +742,8 @@ export async function situation({ text, answers = [], domain = "", env = process
   const keep = (data) => !!readAnswer(data) || saysUnclear(data);
   const maps = situationMaps();
   const [one, two, power, coverage, domRes] = await Promise.all([
-    ask(MINERS.general, { model: "gemini-router", max_tokens: REPLY_TOKENS, messages: [{ role: "user", content: prompt }] }, { question, env, timeout: 30_000, keep }),
-    ask(MINERS.secondOpinion, { question: prompt }, { question, env, timeout: 30_000, keep }),
+    ask(OPINIONS.primaries[0], { question: prompt }, { question, env, timeout: 30_000, keep }),
+    ask(OPINIONS.primaries[1], { question: prompt }, { question, env, timeout: 30_000, keep }),
     states.length ? gridExposure({ states, gridDate: "", env }) : { grid: null, routes: [], call: null },
     maps,
     clean ? maps.then(({ maps: cascades }) => domainExposure({ domain: clean, cascades, env })) : { dns: null, routes: [], calls: [] },
