@@ -2048,7 +2048,7 @@ function aboutForm() {
       el("p", "muted", `Two miners from different builders are asked the same question${viaTelegraph() ? " through Telegraph" : ""}. Their answers come from general knowledge, with no source.`),
       el("p", "muted", "If you add a website, public DNS and web services are also checked (#6763, #6769). The website is not sent to those two miners."),
       el("p", "muted", "If you name a carrier, host or supplier that is not in Cascade's saved maps, recent outage and cyber incident news is checked (#6762)."),
-      el("p", "muted", `Each run may cost this site up to 0.06 in test money, not real money (0.08 with a website). Answering a follow-up question does not use up one of your ${VISITOR_SITUATIONS}. The same question asked again within 3 hours gets the saved answer, and an example keeps its answer for a day, with the last one shown for up to a week when a new run is not possible.`),
+      el("p", "muted", `Each run may cost this site up to 0.08 in test money, not real money (0.10 with a website). Answering a follow-up question does not use up one of your ${VISITOR_SITUATIONS}. The same question asked again within 3 hours gets the saved answer, and an example keeps its answer for a day, with the last one shown for up to a week when a new run is not possible.`),
     ),
   ];
 }
@@ -2239,7 +2239,7 @@ function aboutBrief() {
     fold(section(
       "How this was asked",
       r.reusedAt ? el("p", "muted", `This is the answer saved at ${r.reusedAt.slice(11, 16)} UTC for the same question. Nobody was asked or paid again.`) : null,
-      el("p", "", heard.length > 1 ? `Two ${service()}s were asked the same question separately. They agreed on ${r.agreed} of ${r.needs.length + r.serves.length} kinds of thing.` : `Only one ${service()} gave an answer that could be read, so nothing here has a second opinion.`),
+      el("p", "", heard.length > 1 ? (r.sameBuilder ? `Both answers came from one builder, so this is not a second opinion.` : `Two ${service()}s were asked the same question separately. They agreed on ${r.agreed} of ${r.needs.length + r.serves.length} kinds of thing.`) : `Only one ${service()} gave an answer that could be read, so nothing here has a second opinion.`),
       ...r.heard.filter((h) => !h.usable).map((h) => el("p", "muted", `${aiName(r, h.miner)}: ${h.why.charAt(0).toLowerCase()}${h.why.slice(1)}.`)),
       el("small", "muted", "Agreement means two models think alike. It is not proof, and none of this is medical, safety or financial advice."),
       details(

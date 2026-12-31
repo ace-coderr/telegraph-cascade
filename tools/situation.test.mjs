@@ -91,7 +91,7 @@ async function withFetch(reply, fn) {
   globalThis.fetch = async (url, opts) => {
     const u = String(url);
     asked.push({ u, body: opts?.body });
-    const out = reply(u, opts);
+    const out = await reply(u, opts);
     return out instanceof Response ? out : new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
   };
   try {
@@ -706,4 +706,71 @@ test("who relies on you is not lost when a reply names them in its own words", (
   // One model puts the people served in the first list.
   const first = readAnswer({ answer: JSON.stringify({ needs: [...needs, { kind: "clients", what: "clinic patients" }] }) });
   assert.deepEqual(first.serves.map((x) => x.kind), ["customers"]);
+});
+
+test("when one primary fails, the stand-in steps in for it", async () => {
+  const bodyA = { needs: [need("power", "lights")], serves: [need("customers", "drivers")] };
+  const bodyB = { needs: [need("fuel", "petrol")], serves: [need("customers", "riders")] };
+  const { r, asked } = await withFetch((u) => {
+    if (u.includes("sidecoo")) return new Response("no", { status: 500 });
+    if (u.includes("telegraph-answers")) return { answer: JSON.stringify(bodyB) };
+    return { answer: JSON.stringify(bodyA) };
+  }, () => situation({ text: "I drive a taxi in Perth", env: {} }));
+  assert.equal(r.ok, true);
+  assert.equal(r.heard.filter((h) => h.usable).length, 2);
+  assert.ok(asked.some((x) => x.u.includes("telegraph-answers")), "the stand-in was asked");
+});
+
+test("when both primaries fail, the stand-in answers alone", async () => {
+  const body = { needs: [need("power", "lights")], serves: [need("customers", "drivers")] };
+  const { r, asked } = await withFetch((u) => {
+    if (u.includes("sidecoo") || u.includes("asuraproof")) return new Response("no", { status: 500 });
+    if (u.includes("telegraph-answers")) return { answer: JSON.stringify(body) };
+    return new Response("no", { status: 500 });
+  }, () => situation({ text: "I drive a taxi in Darwin", env: {} }));
+  assert.equal(r.ok, true);
+  assert.equal(r.heard.filter((h) => h.usable).length, 1);
+  assert.ok(asked.some((x) => x.u.includes("telegraph-answers")), "the stand-in was asked");
+});
+
+test("when all three fail, nothing is readable", async () => {
+  const { r } = await withFetch(() => new Response("no", { status: 500 }), () => situation({ text: "I drive a taxi in Adelaide", env: {} }));
+  assert.equal(r.ok, false);
+  assert.equal(r.heard.filter((h) => h.usable).length, 0);
+});
+
+test("unclear words stop the run without asking the stand-in", async () => {
+  const complete = JSON.stringify({ needs: [need("power", "lights")], serves: [need("customers", "drivers")] });
+  const { r, asked } = await withFetch((u) => {
+    if (u.includes("sidecoo")) return chat('{"unclear":true}');
+    return { answer: complete };
+  }, () => situation({ text: "qwerty zxcvbnm asdf", env: {} }));
+  assert.equal(r.unclear, true);
+  assert.equal(r.ok, false);
+  assert.ok(!asked.some((x) => x.u.includes("telegraph-answers")), "the stand-in was not asked");
+});
+
+test("a stand-in from the same builder is not a second opinion", async () => {
+  const body = { needs: [need("power", "lights")], serves: [need("customers", "drivers")] };
+  const { r } = await withFetch((u) => {
+    if (u.includes("sidecoo")) return new Response("no", { status: 500 });
+    return { answer: JSON.stringify(body) };
+  }, () => situation({ text: "I clean offices in Canberra", env: {} }));
+  assert.equal(r.sameBuilder, true);
+  assert.equal(r.agreed, 0);
+});
+
+test("the stand-in is not asked when no time remains", { timeout: 60000 }, async () => {
+  const body = { needs: [need("power", "lights")], serves: [need("customers", "drivers")] };
+  const { r, asked } = await withFetch((u, opts) => {
+    if (u.includes("sidecoo")) {
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => resolve(new Response("no", { status: 500 })), 31000);
+        opts?.signal?.addEventListener("abort", () => { clearTimeout(t); reject(Object.assign(new Error("aborted"), { name: "AbortError" })); });
+      });
+    }
+    if (u.includes("asuraproof")) return { answer: JSON.stringify(body) };
+    return { answer: JSON.stringify(body) };
+  }, () => situation({ text: "I teach music in Hobart", env: {} }));
+  assert.ok(!asked.some((x) => x.u.includes("telegraph-answers")), "the stand-in was not asked");
 });

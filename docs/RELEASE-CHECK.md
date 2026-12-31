@@ -136,7 +136,7 @@ switch never establishes a real alternative, a loss or a probability.
 
 After maintainer preview approval, run the repository gates on the integrated
 revision. With a separately approved site budget, try one new, non-private
-description through `POST /api/situation` (up to 0.06 test USDC including local conditions, or 0.08 with a website, on this
+description through `POST /api/situation` (up to 0.08 test USDC including local conditions, or 0.10 with a website, on this
 revision). Do not trigger an
 incident refresh under this allowance: it has its own variable reservation.
 Record the deployed revision, actual costs, dated answers, transport and

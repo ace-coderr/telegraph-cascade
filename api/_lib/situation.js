@@ -374,7 +374,7 @@ export function combine(answers, cascades = [], typed = "") {
         const bodies = oneBody([...names.values()]).map(({ aliases, state, ...n }) => ({
           ...n,
           record: n.record.sort((a, b) => RANK[a.standing] - RANK[b.standing]),
-          open: n.by.length > 1 || n.record.length > 0 || aliases.some((a) => known(a) || own.includes(spaced(a))),
+          open: (!sameBuilder && n.by.length > 1) || n.record.length > 0 || aliases.some((a) => known(a) || own.includes(spaced(a))),
         }));
         const named = new Set(bodies.flatMap((n) => n.record.map((r) => r.incidentId)));
         // Where the services themselves put it, earliest first.
@@ -392,7 +392,9 @@ export function combine(answers, cascades = [], typed = "") {
       // What is most particular to the work comes first, whether or not both services said it.
       .sort((a, b) => (OWN[a.kind] ?? 0) - (OWN[b.kind] ?? 0) || a.at - b.at || Number(b.agreed) - Number(a.agreed))
       .map(({ at, ...row }) => row);
-  return oneSpelling({ needs: side("needs", UP), serves: side("serves", DOWN) });
+  const out = oneSpelling({ needs: side("needs", UP), serves: side("serves", DOWN) });
+  out.sameBuilder = sameBuilder;
+  return out;
 }
 
 // A question whose answer would not change the list is not put to the person, and one about something on it comes first.
@@ -780,7 +782,9 @@ export async function situation({ text, answers = [], domain = "", env = process
   // One "unclear" is enough. For "asdf qwerty nothing" the other miner made up a craft brewery, so an answer is no proof
   // that the words meant something.
   const unclear = heard.some((h) => h.unclear);
-  const { needs, serves } = combine(heard, coverage.maps, [about, ...added.map((a) => a.a)].join(" "));
+  const combined = combine(heard, coverage.maps, [about, ...added.map((a) => a.a)].join(" "));
+  const { needs, serves } = combined;
+  const sameBuilder = !!combined.sameBuilder;
   const town = townIn(states[0], [about, ...added.map((a) => a.a)].join(" "));
   const saidText = [about, ...added.map((a) => a.a)].join(". ");
   const [portRes, intelRes] = heard.some((h) => h.read)
@@ -805,6 +809,7 @@ export async function situation({ text, answers = [], domain = "", env = process
     serves,
     shared: shared([...new Map(needs.flatMap((n) => n.names).map((n) => [n.org, n])).values()]),
     agreed: [...needs, ...serves].filter((x) => x.agreed).length,
+    sameBuilder,
     heard: heard.map((h) => ({ miner: h.miner, id: h.id, usable: !!h.read, ...(h.hints.length ? { partialNeeds: h.hints } : {}), why: h.read ? null : h.hints.length ? (h.cut ? "Its answer was cut off, so only part of its list could be read" : "Only the list of possible needs could be read") : h.cut ? "Its answer was cut off before the end" : h.unclear ? "It could not tell what the words describe" : h.ok ? "Its answer could not be read" : "It did not answer" })),
     ask: nextQuestions(heard, states, added, text),
     grid: power.grid,
