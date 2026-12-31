@@ -368,9 +368,10 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     return Math.min(46, 9 + Math.sqrt(v) * 1.5);
   }
   const country = (n) => (pos.get(n.id)?.overseas && placeFor(n)?.country ? ` · ${placeFor(n).country}` : "");
+  // A long name is cut between words, so what is written is still found in the name that is read out.
   function label(n) {
     const t = svg("text", { class: "label", x: 0, y: 0, "text-anchor": "middle" });
-    const name = n.name.length > 30 ? n.name.slice(0, 28) + "…" : n.name;
+    const name = n.name.length > 30 ? n.name.slice(0, 29).replace(/\s+\S*$/, "") + "…" : n.name;
     // A second, smaller line above the name, where the map says why this one matters.
     if (n.tag) t.append(svg("tspan", { class: "tag", x: 0 }, `${n.tag} `), svg("tspan", { x: 0, dy: "1.25em" }, name + country(n)));
     else t.textContent = name + country(n);
@@ -556,7 +557,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       if (label && !own && (area || self)) label.textContent = area && self ? `You: somewhere in ${STATE_NAMES[area]}` : n.name;
       const said = e.getAttribute("aria-label").replace(NO_PLACE, "").replace(SOMEWHERE, "");
       // On your own situation a part is read out as the words written on it, then what it is and where.
-      if (n.aria) e.setAttribute("aria-label", `${own ? n.name : label?.textContent || n.name}. ${n.aria}`);
+      const written = label?.textContent.trim() || n.name;
+      if (n.aria) e.setAttribute("aria-label", `${written}. ${own && !written.includes(n.name) ? `${n.name}. ` : ""}${n.aria}`);
       else e.setAttribute("aria-label", said + (area ? ` Somewhere in ${STATE_NAMES[area]}. No point is drawn.` : lost && n.kind !== "market" && n.kind !== "sector" ? NO_PLACE : ""));
       e.classList.toggle("overseas", !!pos.get(n.id).overseas);
       nodeEls.set(n.id, e);

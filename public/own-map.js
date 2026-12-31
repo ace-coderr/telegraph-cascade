@@ -129,7 +129,7 @@ export function ownNode(n, frame) {
   const glyph = svg("g", { class: "glyph" });
   const text = (x, y, anchor, ...lines) => {
     const t = svg("text", { class: "label", x, y, "text-anchor": anchor });
-    lines.filter(Boolean).forEach(([cls, words], i) => t.append(svg("tspan", { class: cls, x, ...(i ? { dy: "1.28em" } : {}) }, words)));
+    lines.filter(Boolean).forEach(([cls, words], i) => t.append(svg("tspan", { class: cls, x, ...(i ? { dy: "1.28em" } : {}) }, `${words} `)));
     return t;
   };
   if (isOrg(n)) {
@@ -201,7 +201,7 @@ export function ownWords(graph, id, { rest = false } = {}) {
   if (n.side === "serves") return { title: "If you stopped", text: n.loss ? `${n.name}: ${lower(n.loss)}.` : `${n.name} would feel it.`, then: "", note };
   if (!ai) return { title: n.name, text: "The companies you typed.", then: "", note: "" };
   const after = graph.nodes.filter((x) => x.side === "serves" && x.cls && x.loss);
-  const live = n.reading ? `${n.reading.text}${n.icon === "bolt" ? " in your state" : ""}.` : "";
+  const live = rest && !n.reading?.bad ? "Press any icon to see what follows if it stops." : n.reading ? `${n.reading.text}${n.icon === "bolt" ? " in your state" : ""}.` : "";
   const thing = lower(n.what || n.name);
   // At rest it says what could stop you first; once pressed, or while it plays, what follows if that part stops.
   return { title: rest ? `Could stop you first: ${thing}` : `If ${thing} stopped`, text: n.loss ? `${rest ? "If it stopped: " + lower(n.loss) : capital(n.loss)}.` : "You would feel it.", then: after[0] ? `Then ${lower(after[0].name)}: ${lower(after[0].loss)}.` : "", note, live };
