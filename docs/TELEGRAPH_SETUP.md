@@ -88,7 +88,7 @@ Each map also asks which regulator reports may be due. That answer is kept for 3
 
 A full day of the job can reach 1.00, and never more, so the rest of the daily limit stays for visitors. It runs the maps first and shortens the notice checks to fit.
 
-A request costs at most: notice, price or website check 0.05; footprint 0.06; detonate 0.05; your own situation 0.06 (0.08 with a domain), price and storm reading included.
+A request costs at most: notice, price or website check 0.05; footprint 0.06; detonate 0.05; your own situation 0.08 (0.10 with a domain), price and storm reading included.
 
 ## Checking it worked
 

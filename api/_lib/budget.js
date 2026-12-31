@@ -30,7 +30,7 @@ export const WRITES = { other: 2, conditions: 3, situation: 4, map: 7, example: 
 /** The most the daily job takes, so that a higher daily limit is room for visitors and not more notice checks. */
 export const JOB_MOST = 1;
 /** The most one request to each of these may cost. */
-export const COST = { investigate: 0.05, footprint: 0.06, detonate: 0.05, situation: 0.06, situationDns: 0.08, conditions: 0.02, assurance: 0.02 };
+export const COST = { investigate: 0.05, footprint: 0.06, detonate: 0.05, situation: 0.08, situationDns: 0.10, conditions: 0.02, assurance: 0.02 };
 const cents = (v) => Math.round(v * 10_000) / 10_000;
 const amount = (v, fallback) => (/^\d+(\.\d+)?$/.test(String(v ?? "").trim()) ? Number(v) : fallback);
 
