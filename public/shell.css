@@ -656,6 +656,10 @@ button.company:hover {
   .map-ui > .tool-group {
     display: none;
   }
+  /* A phone pinches to zoom, but has no other way on the map to close an incident opened from its own answer. */
+  .map-ui > .tool-group.back-to-own {
+    display: flex;
+  }
   .timeline {
     left: 8px;
     right: 8px;

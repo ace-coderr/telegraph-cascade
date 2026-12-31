@@ -15,7 +15,8 @@ import { find, examples } from "./find.js";
 import { inShort, nearShort, nextSteps, tell, follow, watchWords, capitalNote } from "./next.js";
 import { setTransport, service, aService, viaTelegraph } from "./words.js";
 import { ripplePanel, newRipple } from "./ripple-panel.js";
-import { rippleMap, aiName } from "./ripples.js";
+import { rippleMap, aiName, traceLinks } from "./ripples.js";
+import { situationGraph, waitingGraph, typedGraph, orgId, notRunMap } from "./situation-map.js";
 import { reportPanel } from "./report-panel.js";
 import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, companyNames, quoteCounts, VISITOR_SITUATIONS, regulator, settle, runFindings } from "./core.js";
 import { foundCard } from "./found-card.js";
@@ -87,7 +88,7 @@ function insets() {
 }
 const stage = createStage($("#stage-host"), {
   onSelect: (id) => select(id),
-  onBackground: () => state.selected && select(null),
+  onBackground: () => (state.selected ? select(null) : unpick()),
   insets,
 });
 const sheet = createSheet($("#sheet"), $("#sheet-head"), { onSnap: () => stage.fit(null, { ms: 400 }) });
@@ -317,7 +318,9 @@ function mapUi() {
     b.setAttribute("aria-label", label);
     return b;
   };
-  const possible = (current()?.nodes || []).filter((n) => n.standing === "possible");
+  const drawing = current();
+  const own = !!drawing?.situation;
+  const possible = (drawing?.nodes || []).filter((n) => n.standing === "possible");
   const allShown = stage.layers.exposure === true || (stage.layers.exposure == null && possible.every((n) => (n.linkSteps ?? 1) <= 1));
   const exposure = btn("tool", `Show possible exposure (${possible.length})`, () => {
     stage.setLayer("exposure", !allShown);
@@ -342,8 +345,8 @@ function mapUi() {
     b.setAttribute("aria-label", d.aria);
     return b;
   });
-  // A modelled map has no geography: its layout is fixed and the saved-map options do not apply.
-  const options = mine()
+  // A modelled map has no geography: its layout is fixed and the saved-map options do not apply. Nor to your own.
+  const options = mine() || own
     ? null
     : details(
         "Map options",
@@ -357,10 +360,20 @@ function mapUi() {
     options.ontoggle = () => (state.mapOptions = options.open);
     options.querySelector("summary").replaceChildren(icon("filter", 14), span("", "Map options"));
   }
+  // An incident's map opened from your answer can be closed, which brings your own back.
+  const away = state.route === "footprint" && !!state.footprint.route && !!state.footprint.about.result && !mine();
+  const back = btn("tool", "Back to your map", () => {
+    state.footprint.route = null;
+    stage.select(null);
+    paint();
+    renderRight();
+  }, icon("left", 15), span("tool-word", "Your map"));
+  back.setAttribute("aria-label", "Back to your map");
   ui.replaceChildren(
-    div("tool-group", btn("tool icon-only", "Zoom in", () => stage.zoom(1.5), icon("plus", 16)), btn("tool icon-only", "Zoom out", () => stage.zoom(1 / 1.5), icon("minus", 16)), btn("tool icon-only", "Show the whole cascade", () => stage.fitAll(), icon("reset", 16))),
+    ...(away ? [div("tool-group back-to-own", back)] : []),
+    div("tool-group", btn("tool icon-only", "Zoom in", () => stage.zoom(1.5), icon("plus", 16)), btn("tool icon-only", "Zoom out", () => stage.zoom(1 / 1.5), icon("minus", 16)), btn("tool icon-only", own ? "Show the whole map" : "Show the whole cascade", () => stage.fitAll(), icon("reset", 16))),
     ...(options ? [options] : []),
-    legend(),
+    ...(drawing?.notRun ? [] : [own ? ownLegend(drawing) : legend()]),
   );
 }
 function legend() {
@@ -375,6 +388,29 @@ function legend() {
   box.className = "legend";
   const summary = box.querySelector("summary");
   summary.replaceChildren(...[icon("info", 14), span("", "What the marks mean")]);
+  return box;
+}
+
+// The key to your own situation's map. It says first of all that the dashed lines are suggestions.
+function ownLegend(g) {
+  const item = (cls, text) => span(`lg ${cls}`, el("i"), text);
+  const has = (test) => g.nodes.some(test);
+  const lines = [...new Set(g.links.map((l) => (l.ai ? "ai" : l.typed ? "typed" : l.standing === "possible" ? "possible" : "record")))];
+  const box = details(
+    "Key",
+    div("lg-grid", has((n) => n.you) ? item("own-you", "You") : null, has((n) => n.cls === "thing") ? item("shape-sector own-thing", "Something you rely on") : null, has((n) => n.cls === "thing serve") ? item("shape-sector own-serve", "Who relies on you") : null, has((n) => n.kind === "organisation" && n.depth !== 0) ? item("own-org", "Organisation named") : null, has((n) => n.depth === 0) ? item("o-0", "Where a recorded incident began") : null, has((n) => n.first) ? item("own-first", "Gold ring: what could stop you first") : null),
+    div(
+      "lg-grid",
+      lines.includes("ai") ? item("own-line ai", "Dashed line: suggested by AI, not checked. It may not be true.") : null,
+      lines.includes("typed") ? item("own-line ai", "Dashed line: you named it.") : null,
+      lines.includes("record") ? item("own-line record", "Bright line from an incident: our records say it reached them.") : null,
+      lines.includes("possible") ? item("own-line possible", "Faint dots from an incident: linked to it, and no source says it reached them.") : null,
+    ),
+    has((n) => !n.you && n.kind === "organisation" && !n.place) ? div("lg-grid", item("unplaced", "Location not known, drawn near what it is named for")) : null,
+    el("small", "muted", "Only you, and organisations whose head office is on record, are at real places. Everything else is placed where it can be read. A head office is not where an effect would be felt. Nobody is counted as affected."),
+  );
+  box.className = "legend own-legend";
+  box.querySelector("summary").replaceChildren(icon("info", 14), span("", "What the marks mean"));
   return box;
 }
 
@@ -438,12 +474,59 @@ function current() {
     const a = state.footprint.about;
     return a.cases ? caseMap(a.result, a.cases) : rippleMap(a.result, a.ripple.route, a.ripple.g, a.ripple.inputs, a.ripple.days[a.ripple.case]);
   }
-  if (state.route === "footprint" && !state.footprint.route) return BLANK;
-  let g = state.cascade;
+  if (state.route === "footprint") return ownMap();
+  // A what-if that was refused or failed shows what was asked about, not a hack and not a result.
+  const d = state.detonate;
+  if (state.route === "detonate" && !d.result && d.error && d.sent) {
+    const asked = d.targets?.targets.find((t) => t.id === JSON.parse(d.sent).target);
+    if (asked) return notRunMap(asked, state.cascade?.nodes);
+  }
+  const g = state.cascade;
   if (!g) return null;
-  if (state.asOf) g = projectAsOf(g, state.asOf);
-  if (state.route === "footprint" && state.footprint.route?.incidentId === g.incidentId) g = withYou(g, state.footprint.route);
-  return g;
+  return state.asOf ? projectAsOf(g, state.asOf) : g;
+}
+// On My situation: the recorded path or incident map that was asked for, else the visitor's own answer. While an answer
+// is on its way the last one for the same words stays, and new words are shown by the place they name.
+function ownMap() {
+  const f = state.footprint;
+  const a = f.about;
+  const path = a.ripple && !a.ripple.model && a.ripple.g;
+  if (path) return pathMap(a.result, a.ripple);
+  if (!a.ripple && f.route && f.route.incidentId === state.cascade?.incidentId) return withYou(state.cascade, f.route);
+  const r = a.result;
+  // While it is being asked, and if no answer comes, the place your words name is shown rather than an empty map.
+  if ((a.busy && r?.about !== a.text.trim()) || (!r && a.error && a.asked)) return waitingGraph(a.busy ? a.text.trim() : a.asked);
+  if (r) return situationGraph(r, { maps: recordMaps(r) });
+  if (f.result && !f.route) return typedGraph(f.input);
+  return BLANK;
+}
+// "Could this reach you?": the saved map of that incident, with the recorded path to the named company and you at the
+// end of it. A link by industry alone names no company, so you are not joined to anything.
+function pathMap(r, ripple) {
+  const { route, g } = ripple;
+  const traced = route.node ? traceLinks(g, route.node) : null;
+  if (!traced) return g;
+  const on = new Set(traced.nodes.map((n) => n.id));
+  // The companies on the path are drawn, even ones a long way down a chain of possible exposure.
+  const drawn = { ...g, nodes: g.nodes.map((n) => (on.has(n.id) && n.standing === "possible" ? { ...n, linkSteps: 1 } : n)), path: on };
+  return withYou(drawn, { via: route.node, route: "suggested", place: r.place, statement: `Possible connection via ${route.name}; not verified` });
+}
+// The saved maps of the incidents an answer's organisations are on, read from this site to place them on the map.
+// Nothing about the person is sent: only the incident's id is in the address.
+const recordsRead = new Map();
+function recordMaps(r) {
+  const ids = [...new Set([...(r.needs || []), ...(r.serves || [])].flatMap((x) => (x.names || []).flatMap((n) => (n.record || []).map((y) => y.incidentId))))];
+  const have = new Map(ids.filter((id) => cache.has(id)).map((id) => [id, cache.get(id)]));
+  for (const id of ids)
+    if (!cache.has(id) && !recordsRead.has(id))
+      recordsRead.set(
+        id,
+        loadCascade(id).then(
+          () => state.footprint.about.result === r && state.route === "footprint" && paint(),
+          () => {},
+        ),
+      );
+  return have;
 }
 function withYou(g, r) {
   if (!r.via) return g;
@@ -469,6 +552,7 @@ function paint({ fit = true, reveal = true, redraw = false } = {}) {
     stage.setLayer("names", !simulating() && !mine() && !state.asOf && state.live.named === state.incidentId);
     // A modelled map is cheap to rebuild and its labels carry the figures, so it redraws on every change.
     stage.render(g, { simulation: simulating() || !!mine(), fitView: fit, reveal, redraw: redraw || !!g.mine });
+    if (g.situation && state.footprint.about.picked) stage.select(state.footprint.about.picked, { focus: false });
     stage.setRegions(regionsFor(g));
     stage.setRegions(simulating() ? g.regions || [] : [], "simulated");
     // Where only a state is known, the state itself is marked, before any route is picked too.
@@ -510,8 +594,9 @@ function depthAllowed(g, keep) {
   return allow;
 }
 function applyDim(g) {
-  // A modelled map keeps every node lit: saved-map dim rules do not apply to it.
-  if (mine()) return stage.dim(null);
+  // A modelled map keeps every node lit: saved-map dim rules do not apply to it. Nor to your own situation.
+  if (mine() || g.situation) return stage.dim(null);
+  if (g.path) return stage.dim(new Set([...g.path, "you"]));
   let keep = null;
   if (state.route === "money") {
     keep = new Set(g.nodes.filter((n) => n.depth === 0 || n.kind === "market" || (n.money || []).length || (n.tags || []).includes("possible beneficiary")).map((n) => n.id));
@@ -523,9 +608,62 @@ function applyDim(g) {
   stage.dim(depthAllowed(g, keep));
 }
 
+// Your own situation keeps the panel as it is: what is picked on the map is found in it, and the other way round.
+const onOwnMap = () => (state.route === "footprint" && !mine() ? current()?.situation && current() : null);
+function markLine(id) {
+  for (const e of right.querySelectorAll("[data-map][aria-current]")) e.removeAttribute("aria-current");
+  const line = id && [...right.querySelectorAll("[data-map]")].find((e) => e.dataset.map.split("|").includes(id));
+  line?.setAttribute("aria-current", "true");
+  return line;
+}
+/** A part of the map was pressed: its line is opened, brought into view and given the keyboard. */
+function showLine(g, id) {
+  state.footprint.about.picked = id;
+  stage.select(id, { focus: false });
+  const n = g.nodes.find((x) => x.id === id);
+  // A recorded incident is told on the card of the company it is linked through.
+  const line = markLine(id) || markLine(n?.under);
+  if (!line) return;
+  for (let d = line.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+  sheet.open("half");
+  const target = line.matches("button, h2") ? line : line.querySelector("button, h2") || line;
+  target.focus({ preventScroll: true });
+  // After a phone's panel has opened, so the line is in what can be seen.
+  setTimeout(() => line.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" }), phone.matches && !reduced() ? 250 : 0);
+}
+/** A line in the panel was pressed: its part of the map is lit and brought into view. */
+function showOnMap(id) {
+  const a = state.footprint.about;
+  // A case or an incident's map on screen makes way for your own again.
+  if (a.cases || a.ripple || state.footprint.route) {
+    a.cases = null;
+    a.ripple = null;
+    state.footprint.route = null;
+    stage.select(null);
+    paint();
+    renderRight();
+  }
+  if (!current()?.nodes.some((n) => n.id === id)) return;
+  a.picked = id;
+  markLine(id);
+  sheet.open(phone.matches ? "peek" : "half");
+  stage.select(id);
+}
+function unpick() {
+  if (!onOwnMap() || !state.footprint.about.picked) return false;
+  state.footprint.about.picked = null;
+  markLine(null);
+  stage.select(null);
+  stage.fit();
+  return true;
+}
 function select(id, { focus = true } = {}) {
   // The map of a case has nothing on record behind it, so pressing something only lights up its links.
   if (mine()) return stage.select(id, { focus });
+  // Nothing is on record behind the one thing a refused what-if shows.
+  if (current()?.notRun) return;
+  const own = onOwnMap();
+  if (own) return id ? showLine(own, id) : void unpick();
   state.selected = id;
   const picked = current()?.nodes.find((n) => n.id === id);
   if (picked?.standing === "possible" && (picked.linkSteps ?? 1) > 1 && stage.layers.exposure !== true) {
@@ -1321,8 +1459,11 @@ async function detonateControls() {
   select.value = d.target;
   // A change makes it the visitor's own run.
   const changed = () => {
+    const notRun = !d.result && !!d.error;
     d.example = null;
     d.error = null;
+    // The map of what was refused is not the map of what is chosen now.
+    if (notRun) paint();
     forgetUsed();
     drawStatus();
     if (d.result) selfStarts() ? runDetonate() : toast("Press Run simulation to update the result.");
@@ -1469,6 +1610,7 @@ async function runDetonate() {
     const { result } = await request("/api/detonate", body, 60000);
     if (n !== detSeq) return;
     d.busy = false;
+    d.ran = sent;
     d.result = { ...result, incidentId: "sim:" + result.target.id, seed: { name: result.target.name } };
     d.day = result.nodes.some((x) => x.exposedFromDay) ? result.horizonDays : null;
     // Gone back meanwhile: the result waits on Simulate, and the page on screen is left alone.
@@ -1485,7 +1627,18 @@ async function runDetonate() {
   } catch (e) {
     if (n !== detSeq) return;
     Object.assign(d, { busy: false, error: { why: whyFailed(e, "The simulation could not be run."), final: !!(e.limited || e.final), spent: !!x && e.status === 429 } });
+    // An earlier run of something else would look like the answer to this one, so it is taken off the map.
+    const stale = !!d.result && d.ran !== sent;
+    if (stale) Object.assign(d, { result: null, day: null });
     if (state.route !== "detonate") return;
+    state.selected = null;
+    if (stale) {
+      renderTimeline();
+      drawScenario();
+      renderRight();
+      setTitle();
+    }
+    paint();
     drawStatus();
     // A refused example's message carries the ones that need no run, so a phone's panel is opened far enough for them.
     sheet.open(phone.matches && d.error.spent ? "full" : "half");
@@ -1716,7 +1869,7 @@ async function runExample(x) {
     const same = a.busy && a.example === x.words;
     Object.assign(a, { text: x.words, example: x.words, domain: "", answers: {} });
     if (!same) {
-      Object.assign(a, { result: null, error: null, busy: false, cases: null, lastCases: null, ripple: null, run: a.run + 1 });
+      Object.assign(a, { result: null, error: null, busy: false, cases: null, lastCases: null, ripple: null, picked: null, run: a.run + 1 });
       Object.assign(f, { route: null, result: null, checking: false, checkError: null, context: null });
     }
   }
@@ -1909,6 +2062,7 @@ async function runAbout() {
   if (a.busy && a.sent === sent) return;
   const run = ++a.run;
   a.sent = sent;
+  a.asked = payload.text;
   a.spent = false;
   a.busy = true;
   a.error = null;
@@ -1916,9 +2070,11 @@ async function runAbout() {
   a.final = false;
   a.cases = null;
   a.ripple = null;
+  a.picked = null;
   Object.assign(state.footprint, { route: null, checking: false, checkError: null });
   if (state.selected) select(null);
-  paint({ fit: false });
+  stage.select(null);
+  paint();
   renderRight();
   showWaiting();
   renderFoot();
@@ -1935,8 +2091,8 @@ async function runAbout() {
   }
   a.busy = false;
   if (state.route !== "footprint") return;
-  // So the state that was read from the words is marked as soon as there is an answer.
-  paint({ fit: false });
+  // The answer is drawn as soon as it is here, and fitted to what the panel leaves.
+  paint();
   renderRight();
   if (a.error) sheet.open(phone.matches && a.spent ? "full" : "half");
   else right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
@@ -1991,6 +2147,7 @@ function aboutBrief() {
       el("p", "", hit.length ? `${incidentMeta(x.incidentId)?.title || "Incident"} at ${x.origin}. ${x.says}.` : `Linked to the ${n.record.length > 1 ? "incidents" : "incident"} at ${others}. No source says ${n.record.length > 1 ? "any of them" : "it"} reached ${n.name}.`),
       el("small", "muted", `You would meet it through ${need.label.toLowerCase()}. ${saidBy(n.name) ? `You named ${n.name} yourself.` : `That you use ${n.name} is suggested by AI, not checked.`}`),
     );
+    b.dataset.map = n.record.map((y) => `me:inc:${y.incidentId}`).join("|");
     if (state.footprint.route?.via === x.node && state.footprint.route.incidentId === x.incidentId) b.setAttribute("aria-current", "true");
     return b;
   };
@@ -2002,10 +2159,21 @@ function aboutBrief() {
   const unsure = [...r.needs, ...r.serves].map((need) => ({ label: need.label, names: need.names.filter((n) => !open(n) && !saidBy(n.name)).map((n) => n.name) })).filter((x) => x.names.length);
   const suggested = (need) => need.names.filter((n) => open(n) && !saidBy(n.name)).map((n) => n.name);
   const typed = (need) => need.names.filter((n) => saidBy(n.name)).map((n) => n.name);
+  // A line under a heading of names, each of which is on the map.
+  const namesLine = (lead, need, names) => {
+    const each = names.map((name) => onMapName(orgId(need.names.find((n) => n.name === name)), name));
+    return el("small", "muted", lead, ...each.flatMap((b, i) => [i ? (i === each.length - 1 ? " and " : ", ") : null, b]));
+  };
+  const lineOf = (line, id) => {
+    line.dataset.map = id;
+    // Anywhere on the line that is not a control of its own lights the part it is about.
+    line.addEventListener("click", (e) => !e.target.closest("button, a, summary, input, select") && !getSelection()?.toString() && showOnMap(id));
+    return line;
+  };
   const strand = (need, down = false) =>
-    div(
+    lineOf(div(
       "strand",
-      div("row", el("strong", "", need.label), need.agreed == null ? null : chip(need.agreed ? `Both ${service()}s` : `One ${service()}`, need.agreed ? "agreed" : "")),
+      div("row", el("strong", "", onMapName(`me:${down === true ? "serve" : "need"}:${need.kind}`, need.label)), need.agreed == null ? null : chip(need.agreed ? `Both ${service()}s` : `One ${service()}`, need.agreed ? "agreed" : "")),
       ...need.said.map((s) =>
         div(
           "said",
@@ -2015,15 +2183,18 @@ function aboutBrief() {
           s.ifLost ? el("p", "behind", span("muted", down === true ? "AI suggests, if you stopped: " : "AI suggests, if it stopped: "), s.ifLost) : null,
         ),
       ),
-      typed(need).length ? el("small", "muted", `You named: ${listOf(typed(need))}`) : null,
-      suggested(need).length ? el("small", "muted", `Suggested by AI, not checked: ${listOf(suggested(need))}`) : null,
+      typed(need).length ? namesLine("You named: ", need, typed(need)) : null,
+      suggested(need).length ? namesLine("Suggested by AI, not checked: ", need, suggested(need)) : null,
       down === true ? null : whatIf(need),
       ...need.alike.map((x) => btn("textlink", `Open the ${x.origin} incident`, () => go("affected", { id: x.incidentId }), `It has happened in this industry: ${x.origin}${x.start ? `, ${date(x.start, true)}` : ""}`)),
-    );
+    ), `me:${down === true ? "serve" : "need"}:${need.kind}`);
   const metaLine = [...r.answers.map((x) => x.a), ...(r.domain ? [r.domain] : [])];
+  const title = el("h2", "", "Your situation in short");
+  title.tabIndex = -1;
+  title.dataset.map = "me:you";
   return div(
     "brief about",
-    div("brief-head", el("h2", "", "Your situation in short"), el("p", "about-words", r.about), isExample({ text: r.about, answers: r.answers, domain: r.domain }) ? el("p", "muted answer-made", r.reusedAt ? `Saved answer, made ${utc(r.reusedAt)}.` : "Answer made just now.") : null, r.older ? el("p", "notice saved-note", `${savedNote({ at: r.reusedAt, why: r.older })} Power, port and news details are left out, because this is more than a day old.`) : null, r.place?.closest ? el("p", "muted", capitalNote(r.place.closest, r.states[0], ownWords(r))) : null, metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
+    div("brief-head", title, el("p", "about-words", r.about), isExample({ text: r.about, answers: r.answers, domain: r.domain }) ? el("p", "muted answer-made", r.reusedAt ? `Saved answer, made ${utc(r.reusedAt)}.` : "Answer made just now.") : null, r.older ? el("p", "notice saved-note", `${savedNote({ at: r.reusedAt, why: r.older })} Power, port and news details are left out, because this is more than a day old.`) : null, r.place?.closest ? el("p", "muted", capitalNote(r.place.closest, r.states[0], ownWords(r))) : null, metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
     // With one answer there is nothing to compare it with, and the reader is told before the list, not after it.
     heard.length === 1 ? el("p", "notice", `Only one of the two ${service()}s gave an answer that could be read, so nothing here has a second opinion.`) : null,
     a.cases ? caseSection(r) : null,
@@ -2098,6 +2269,13 @@ function readNear(r) {
     }));
   return nearbyNow.get(key);
 }
+// A name in the answer that is also on the map: pressing it lights that part up.
+function onMapName(id, text) {
+  const b = btn("on-map", text, () => showOnMap(id), text);
+  b.setAttribute("aria-label", `${text}: show on the map`);
+  b.dataset.map = id;
+  return b;
+}
 // The first thing a visitor reads: three short answers, all from what the page already holds.
 function shortAnswer(r) {
   const x = inShort(r);
@@ -2141,7 +2319,7 @@ function shortAnswer(r) {
       ...(x
         ? [
             // The thing as the AI named it, with its group small beside it.
-            x.what ? el("p", "short-main", span("short-what", x.what), " ", el("small", "muted short-group", x.label)) : el("p", "short-main", x.label),
+            x.what ? el("p", "short-main", span("short-what", onMapName(`me:need:${x.kind}`, x.what)), " ", el("small", "muted short-group", x.label)) : el("p", "short-main", onMapName(`me:need:${x.kind}`, x.label)),
             x.loss ? el("p", "", span("muted", "If it stopped: "), `${x.loss}.`) : null,
             el("small", "muted", `Suggested by AI, not checked.${x.why ? ` ${x.why}` : ""}`),
           ]
@@ -2315,12 +2493,12 @@ function caseSection(r) {
       field("What you take on a normal day, in A$ (optional)", number("What you take on a normal day", c.takings, (v) => (c.takings = v))),
       el("small", "muted", "The figure stays in this page and is not sent anywhere."),
     ),
-    btn("btn outline", "Close this and go back to the incident map", () => {
+    btn("btn outline", "Close this and go back to your map", () => {
       a.cases = null;
       stage.select(null);
       paint();
       renderRight();
-    }, icon("map", 15), "Back to the incident map"),
+    }, icon("map", 15), "Back to your map"),
   );
   s.classList.add("mine");
   s.querySelector("details").open = true;
@@ -2687,7 +2865,7 @@ function palette() {
   const g = current();
   const incidents = state.index?.incidents || [];
   // Every saved map is read, so a company in a hack that is not open can be found too.
-  const maps = new Map(g && g !== BLANK && !mine() ? [[g.incidentId, g]] : []);
+  const maps = new Map(g && g !== BLANK && !g.situation && !mine() ? [[g.incidentId, g]] : []);
   const open = ({ route, id, node, description }) => async () => {
     // A personal description fills the situation form fresh: old answers, results and models would not fit it.
     if (description && description !== state.footprint.about.text) {
@@ -2777,7 +2955,10 @@ document.addEventListener("keydown", (e) => {
     palette();
   } else if (e.key === "Escape" && closePopups()) {
     e.preventDefault();
-  } else if (e.key === "Escape" && state.selected && !$("#palette").open && !$("#modal").open) select(null);
+  } else if (e.key === "Escape" && !$("#palette").open && !$("#modal").open) {
+    if (state.selected) select(null);
+    else unpick();
+  }
 });
 for (const d of [$("#palette"), $("#modal")]) d.addEventListener("click", (e) => e.target === d && d.close());
 

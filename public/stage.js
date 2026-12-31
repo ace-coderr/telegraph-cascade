@@ -4,7 +4,7 @@
 // directional flow, nodes encoded by order, status and scale, and pan, zoom and pinch on every device.
 import { coast, states } from "./data/coast.js";
 import { svg, el, icon } from "./ui.js";
-import { geoLayout, ringLayout, arc, arcPoint, hash, WORLD, crowded } from "./layout.js";
+import { geoLayout, ringLayout, situationLayout, arc, arcPoint, hash, WORLD, crowded } from "./layout.js";
 import { pathTo, conditional, regulator } from "./core.js";
 import { createMap } from "./map.js";
 import { placeFor } from "./places.js";
@@ -105,6 +105,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   // fitted or named there.
   function room() {
     const inset = insets();
+    if (innerWidth < 900 && graph?.situation) inset.top = Math.max(inset.top, 58);
     if (innerWidth < 900 && layout === "geo" && [...pos.values()].some((p) => p.overseas)) inset.top = Math.max(inset.top, 104 + (banner.hidden ? 0 : 42));
     return inset;
   }
@@ -134,7 +135,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     animate ? animateView(to, 280) : ((view = to), apply());
   }
   /** Fit the given node ids (or everything) into the part of the screen that panels leave uncovered. */
-  function fit(ids, { pad = 36, ms = 650, maxK = 3, all = false, to = pos } = {}) {
+  function fit(ids, { pad = graph?.situation && innerWidth < 900 ? 14 : 36, ms = 650, maxK = 3, all = false, to = pos } = {}) {
     const pick = ids?.length ? ids : [...pos.keys()].filter((id) => all || !pos.get(id).overseas || layout !== "geo");
     // With anyone overseas in the picture, show the whole world rather than cut a continent.
     if (all && layout === "geo" && pick.some((id) => to.get(id)?.overseas)) return animateView(worldView(), ms);
@@ -236,6 +237,9 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   // ---------- rendering ----------
   const order = (n) => (n.depth == null ? "x" : Math.min(4, n.depth));
   function radius(n) {
+    if (n.you || n.first) return 10;
+    if (n.cls) return 8.5;
+    if (graph?.situation && n.depth !== 0) return 8;
     if (n.depth === 0) return 11;
     if (n.kind === "market") return 6;
     if (n.kind === "provider") return 5.5;
@@ -252,12 +256,22 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   function label(n) {
     const t = svg("text", { class: "label", x: 0, y: 0, "text-anchor": "middle" });
     const name = n.name.length > 30 ? n.name.slice(0, 28) + "…" : n.name;
-    t.textContent = name + country(n);
+    // A second, smaller line above the name, where the map says why this one matters.
+    if (n.tag) t.append(svg("tspan", { class: "tag", x: 0 }, `${n.tag} `), svg("tspan", { x: 0, dy: "1.25em" }, name + country(n)));
+    else t.textContent = name + country(n);
     return t;
   }
+  // Where a name is written: every line of it moves together.
+  function put(label, x, y) {
+    const tag = label.firstElementChild;
+    label.setAttribute("x", x);
+    label.setAttribute("y", tag ? Number(y) - 8 : y);
+    for (const line of label.children) line.setAttribute("x", x);
+  }
+  const widthOf = (label) => (label.firstElementChild ? Math.max(...[...label.children].map((t) => t.getComputedTextLength() || t.textContent.length * 7)) : label.getComputedTextLength() || label.textContent.length * 7);
   function drawNode(n) {
     const g = svg("g", {
-      class: `node k-${n.kind} s-${n.status} o-${order(n)}${n.depth === 0 ? " origin" : ""}${n.standing === "possible" ? " possible" : ""}`,
+      class: `node k-${n.kind} s-${n.status} o-${order(n)}${n.depth === 0 ? " origin" : ""}${n.standing === "possible" ? " possible" : ""}${n.cls ? ` ${n.cls}` : ""}${n.first ? " first" : ""}`,
       tabindex: "0",
       role: "button",
       "data-id": n.id,
@@ -270,7 +284,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       const sign = (n.money || []).some((m) => m.sign > 0) ? "gain" : "loss";
       glyph.append(svg("circle", { r: halo, class: `money-halo ${sign}` }));
     }
-    if (n.depth === 0) glyph.append(svg("circle", { r: 26, class: "pulse" }), svg("circle", { r: 26, class: "pulse late" }));
+    if (n.depth === 0 || n.first) glyph.append(svg("circle", { r: 26, class: "pulse" }), svg("circle", { r: 26, class: "pulse late" }));
+    if (n.first || n.you) glyph.append(svg("circle", { r: r + 4.5, class: "mark" }));
     glyph.append(svg("circle", { r: r + 7, class: "hit" }));
     if (n.kind === "market") glyph.append(svg("rect", { x: -r, y: -r, width: r * 2, height: r * 2, rx: 2, class: "dot" }));
     else if (n.kind === "provider") glyph.append(svg("path", { d: `M0,${-r - 1} L${r + 1},0 L0,${r + 1} L${-r - 1},0 Z`, class: "dot" }));
@@ -306,27 +321,33 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     if (!a || !b) return null;
     return arc(a, b, hash(l.id), l.kind === "infrastructure" ? 0.08 : 0.2);
   }
+  function headAt(l) {
+    const { x, y, angle } = arcPoint(pos.get(l.from).xy, pos.get(l.to).xy, hash(l.id), l.kind === "infrastructure" ? 0.08 : 0.2);
+    return `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angle.toFixed(1)})`;
+  }
+  // What lies between a node and where the map starts: the hack's origin, or you on your own situation.
+  const chainTo = (id) => {
+    const own = graph.situation && graph.nodes.find((n) => n.id === id)?.chain;
+    return own ? own.map((x) => graph.links.find((l) => l.id === x)).filter(Boolean) : pathTo(graph, id) || [];
+  };
   function drawLink(l, depthOf) {
     const d = linkPath(l);
     if (!d) return null;
     const ord = Math.min(4, Math.max(1, depthOf(l)));
-    const g = svg("g", { class: `link k-${l.kind} s-${l.status} o-${l.kind === "infrastructure" || l.kind === "obligation" ? "x" : ord}${l.standing === "possible" ? " possible" : ""}`, "data-id": l.id });
+    const g = svg("g", { class: `link k-${l.kind} s-${l.status} o-${l.kind === "infrastructure" || l.kind === "obligation" ? "x" : ord}${l.standing === "possible" ? " possible" : ""}${l.ai ? " ai" : ""}${l.typed ? " typed" : ""}${l.first ? " first" : ""}`, "data-id": l.id });
     const width = l.money?.low ? Math.min(9, 1.6 + Math.sqrt(l.money.low) * 0.35) : null;
+    // A line's dashes are only seen when its path keeps its own length, so what must look unproven does not set one.
+    const dashed = l.ai || l.typed || (graph?.situation && l.standing === "possible");
     g.append(
       svg("path", { d, class: "hit" }),
-      svg("path", { d, class: "line", pathLength: 1, ...(width ? { "stroke-width": width } : {}) }),
+      svg("path", { d, class: "line", ...(dashed ? {} : { pathLength: 1 }), ...(width ? { "stroke-width": width } : {}) }),
       svg("path", { d, class: "flow", pathLength: 1 }),
     );
     // A modelled map reads by direction, so each link gets an arrowhead at the middle of its arc, clear of the nodes.
-    if (graph?.mine) {
-      const a = pos.get(l.from)?.xy,
-        b = pos.get(l.to)?.xy;
-      const { x, y, angle } = arcPoint(a, b, hash(l.id), l.kind === "infrastructure" ? 0.08 : 0.2);
-      g.append(svg("path", { d: "M0,0 L-11,-4.2 L-11,4.2 Z", class: "arrowhead", transform: `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angle.toFixed(1)})` }));
-    }
+    if (graph?.mine) g.append(svg("path", { d: "M0,0 L-11,-4.2 L-11,4.2 Z", class: "arrowhead", transform: headAt(l) }));
     g.addEventListener("click", (e) => {
       e.stopPropagation();
-      onSelect(l.to, { link: l.id });
+      onSelect(l.pick || l.to, { link: l.id });
     });
     return g;
   }
@@ -335,7 +356,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     for (const e of nodes.querySelectorAll(".hot")) e.classList.remove("hot");
     for (const e of links.querySelectorAll(".hot")) e.classList.remove("hot");
     if (on && graph) {
-      const chain = pathTo(graph, id) || [];
+      const chain = chainTo(id);
       nodeEls.get(id)?.classList.add("hot");
       for (const l of chain) {
         linkEls.get(l.id)?.classList.add("hot");
@@ -356,11 +377,16 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     // left alone, so leaving the model puts the real map back exactly as it was.
     const schematic = !!g.mine;
     banner.hidden = !simulation;
+    root.classList.toggle("situation", !!g.situation);
+    canvas.setAttribute("aria-label", g.notRun ? "Map of what you asked about. No simulation was run." : g.situation ? "Map of your situation. Use Tab to move between its parts. Enter opens a part's line in the panel." : "Cascade map. Use Tab to move between organisations.");
     banner.querySelector("span").textContent = schematic ? "Simulation · connections, not locations" : "Simulation";
     root.classList.toggle("simulation", simulation);
     base.classList.toggle("no-geo", schematic);
     // On a schematic every modelled node shows: a hidden-exposure choice from the real map must not empty it.
-    pos = (schematic || layout !== "geo" ? ringLayout : geoLayout)(g, { showProviders: layers.infrastructure, exposure: schematic ? true : layers.exposure });
+    // Your own situation is always drawn on the map, whatever layout the incident maps are in.
+    pos = g.situation ? situationLayout(g) : (schematic || layout !== "geo" ? ringLayout : geoLayout)(g, { showProviders: layers.infrastructure, exposure: schematic ? true : layers.exposure });
+    root.dataset.layout = g.situation ? "geo" : layout;
+    base.classList.toggle("faded", !g.situation && !schematic && layout === "rings");
     const depthOf = (l) => Math.max(g.nodes.find((n) => n.id === l.from)?.depth ?? 0, g.nodes.find((n) => n.id === l.to)?.depth ?? 0);
     const keepNodes = new Set();
     const prevNodes = nodeEls;
@@ -388,9 +414,12 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       const area = pos.get(n.id).area;
       e.classList.toggle("area", !!area);
       const label = e.querySelector(".label");
-      if (label && (area || n.id === "you")) label.textContent = area && n.id === "you" ? `You: somewhere in ${STATE_NAMES[area]}` : n.name;
+      const self = n.id === "you" || n.you;
+      if (label && (area || self)) label.textContent = area && self ? `You: somewhere in ${STATE_NAMES[area]}` : n.name;
       const said = e.getAttribute("aria-label").replace(NO_PLACE, "").replace(SOMEWHERE, "");
-      e.setAttribute("aria-label", said + (area ? ` Somewhere in ${STATE_NAMES[area]}. No point is drawn.` : lost && n.kind !== "market" && n.kind !== "sector" ? NO_PLACE : ""));
+      // On your own situation a part is read out as the words written on it, then what it is and where.
+      if (n.aria) e.setAttribute("aria-label", `${label?.textContent || n.name}. ${n.aria}`);
+      else e.setAttribute("aria-label", said + (area ? ` Somewhere in ${STATE_NAMES[area]}. No point is drawn.` : lost && n.kind !== "market" && n.kind !== "sector" ? NO_PLACE : ""));
       e.classList.toggle("overseas", !!pos.get(n.id).overseas);
       nodeEls.set(n.id, e);
     }
@@ -399,7 +428,9 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     const prevLinks = linkEls;
     linkEls = new Map();
     for (const l of g.links) {
-      if (!pos.has(l.from) || !pos.has(l.to) || pos.get(l.from).area || pos.get(l.to).area) continue;
+      // On an incident map no line ends at a state's name, which is not a point. On your own situation the lines are what
+      // you rely on, so they run to where "somewhere in your state" is written.
+      if (!pos.has(l.from) || !pos.has(l.to) || (!g.situation && (pos.get(l.from).area || pos.get(l.to).area))) continue;
       let e = prevLinks.get(l.id);
       if (!e || redraw || e.dataset.status !== l.status || e.dataset.standing !== (l.standing || "") || firstDraw) {
         const fresh = drawLink(l, depthOf);
@@ -410,12 +441,15 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         else links.append(fresh);
         e = fresh;
         if (!firstDraw && !redraw) e.classList.add("entering");
-      } else for (const p of e.querySelectorAll("path:not(.arrowhead)")) p.setAttribute("d", linkPath(l));
+      } else {
+        for (const p of e.querySelectorAll("path:not(.arrowhead)")) p.setAttribute("d", linkPath(l));
+        e.querySelector(".arrowhead")?.setAttribute("transform", headAt(l));
+      }
       linkEls.set(l.id, e);
     }
     for (const [id, e] of prevLinks) if (!linkEls.has(id)) leave(e);
     // Reveal in order of consequence.
-    const byDepth = (n) => (n.depth == null ? 6 : n.depth);
+    const byDepth = (n) => n.step ?? (n.depth == null ? 6 : n.depth);
     incoming.sort((a, b) => byDepth(a[0]) - byDepth(b[0]));
     const stepMs = reduced() || !reveal ? 0 : firstDraw ? 340 : 0;
     for (const [i, [n, e]] of incoming.entries()) {
@@ -428,12 +462,16 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     if (firstDraw && stepMs) {
       for (const [id, e] of linkEls) {
         const l = g.links.find((x) => x.id === id);
-        const d = Math.max(g.nodes.find((n) => n.id === l.from)?.depth ?? 0, g.nodes.find((n) => n.id === l.to)?.depth ?? 0);
+        const at = (x) => byDepth(g.nodes.find((n) => n.id === x) || {});
+        const d = Math.max(at(l.from), at(l.to));
         e.style.setProperty("--delay", `${Math.max(0, stepMs * d - 160)}ms`);
       }
       ripple(g, stepMs);
     }
     nodes.append(...[...nodeEls.values()].filter((e) => e.classList.contains("origin")));
+    // Something picked or hovered on the map before is let go when it is not on this one, or all of this one would be dim.
+    if (selected && !nodeEls.has(selected)) select(null);
+    if (firstDraw) root.classList.remove("hovering");
     if (selected) select(selected, { silent: true });
     if (fitView) fit(null, { ms: firstDraw ? 900 : 500 });
   }
@@ -473,7 +511,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       const prio = (n, e) =>
         (e.classList.contains("selected") ? 1000 : 0) +
         (e.classList.contains("hot") ? 900 : 0) +
-        (n.depth === 0 ? 800 : 0) +
+        (n.prio ?? (n.depth === 0 ? 800 : 0)) +
         (e.classList.contains("dim") ? -600 : 0) +
         (e.classList.contains("on-path") ? 400 : 0) +
         ((n.money || []).some((m) => m.low != null) ? 120 : 0) +
@@ -485,8 +523,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         const label = e.querySelector(".label");
         e.querySelector(".tether")?.remove();
         e.classList.remove("label-off");
-        label?.setAttribute("x", "0");
-        label?.setAttribute("y", "4");
+        if (label) put(label, "0", "4");
       }
       const items = all.filter((x) => !pos.get(x.id)?.area);
       items.sort((a, b) => prio(b.n, b.e) - prio(a.n, a.e));
@@ -505,7 +542,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       });
       boxes.push(...underButtons());
       const clear = (c) => !boxes.some((b) => b[0] < c[2] && b[2] > c[0] && b[1] < c[3] && b[3] > c[1]);
-      const centre = at(graph.nodes.find((n) => n.depth === 0)?.id) || [(left + right) / 2, (top + bottom) / 2];
+      const centre = at(graph.centre || graph.nodes.find((n) => n.depth === 0)?.id) || [(left + right) / 2, (top + bottom) / 2];
       for (const { id, e, n } of items) {
         const xy = at(id);
         const label = e.querySelector(".label");
@@ -513,8 +550,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         e.querySelector(".tether")?.remove();
         const [sx, sy] = xy;
         const rad = radius(n);
-        const w = (label.getComputedTextLength() || label.textContent.length * 7) + 6,
-          h = n.depth === 0 ? 20 : 16;
+        const w = widthOf(label) + 6,
+          h = n.tag ? 32 : n.depth === 0 || n.you ? 20 : 16;
         const box = (dx, dy) => [sx + dx - w / 2, sy + dy - h / 2, sx + dx + w / 2, sy + dy + h / 2];
         // The name of a node in view must be in view too, not under a panel.
         const inView = sx >= left && sx <= right && sy >= top && sy <= bottom;
@@ -537,8 +574,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
             if (way.points.every(([px, py]) => free([sx + px - 1, sy + py - 1, sx + px + 1, sy + py + 1]))) [spot, line] = [[dx, dy], way.points];
           }
         const [dx, dy] = spot || [0, -(rad + 1 + h / 2)];
-        label.setAttribute("x", dx.toFixed(1));
-        label.setAttribute("y", (dy + 4).toFixed(1));
+        put(label, dx.toFixed(1), (dy + 4).toFixed(1));
         e.classList.toggle("label-off", !spot);
         if (!spot) continue;
         boxes.push(box(dx, dy));
@@ -623,8 +659,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       }
       taken.push(box);
       const [dx, dy] = best;
-      label.setAttribute("x", dx.toFixed(1));
-      label.setAttribute("y", (dy + 4).toFixed(1));
+      put(label, dx.toFixed(1), (dy + 4).toFixed(1));
       // The line ends at the nearest point of the label.
       const ex = Math.max(dx - w / 2, Math.min(0, dx + w / 2)),
         ey = Math.max(dy - h / 2, Math.min(0, dy + h / 2)),
@@ -639,9 +674,9 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   }
   function ripple(g, stepMs) {
     ring.replaceChildren();
-    const o = pos.get(g.nodes.find((n) => n.depth === 0)?.id);
+    const o = pos.get(g.centre || g.nodes.find((n) => n.depth === 0)?.id);
     if (!o) return;
-    const max = Math.max(1, ...g.nodes.map((n) => n.depth ?? 0));
+    const max = Math.max(1, ...g.nodes.map((n) => n.step ?? n.depth ?? 0));
     for (let d = 1; d <= max; d++) {
       const c = svg("circle", { cx: o.xy[0], cy: o.xy[1], r: 12, class: `ripple o-${Math.min(4, d)}` });
       c.style.setProperty("--delay", `${stepMs * (d - 1)}ms`);
@@ -652,7 +687,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   /** Morph between geographic and ring layouts. */
   function setLayout(next) {
     // A modelled map has no geography, so its schematic layout is not switchable.
-    if (next === layout || !graph || graph.mine) return;
+    if (next === layout || !graph || graph.mine || graph.situation) return;
     const from = new Map([...pos].map(([k, v]) => [k, [...v.xy]]));
     layout = next;
     root.dataset.layout = next;
@@ -687,7 +722,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     root.classList.toggle("has-selection", !!id);
     if (!id || !graph) return;
     nodeEls.get(id)?.classList.add("selected");
-    const chain = pathTo(graph, id) || [];
+    const chain = chainTo(id);
     const ids = new Set([id]);
     for (const l of chain) {
       linkEls.get(l.id)?.classList.add("on-path");
