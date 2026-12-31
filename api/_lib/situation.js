@@ -69,7 +69,7 @@ export const hasWords = (text) => (String(text || "").match(/\p{L}/gu) || []).le
 const clip = (s, n) => (typeof s === "string" ? s.replace(/https?:\/\/\S+/g, "").replace(/[<>{}\u0000-\u001f]/g, " ").replace(/\s*\u2014\s*/g, ", ").replace(/\s+/g, " ").trim().slice(0, n) : "");
 const plain = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-// #6274 stops at 600 tokens whatever it is asked, so the reply asked for has to fit well inside that.
+// A miner stops at 600 tokens whatever it is asked, so the reply asked for has to fit well inside that.
 export const REPLY_TOKENS = 600;
 const NEEDS = 5;
 export function promptFor(text, answers = []) {
@@ -94,7 +94,7 @@ export function promptFor(text, answers = []) {
   ].filter(Boolean).join(" ");
 }
 /** Raise when replies are read or lined up differently. A change to the question itself is picked up on its own. */
-const ANSWER_FORM = 6;
+const ANSWER_FORM = 7;
 /** Part of every saved answer's key, so one made under another question or form is never given back. */
 export const VERSION = `${ANSWER_FORM}-${createHash("sha256").update(promptFor("?")).digest("hex").slice(0, 8)}`;
 
@@ -109,7 +109,7 @@ const isName = (w) => {
 };
 
 /** The text of either miner's answer. */
-// `response_text` is the name #6274 declares for its text, should Telegraph hand that back in place of the chat shape.
+// `response_text` is the name a miner declares for its text, should Telegraph hand that back in place of the chat shape.
 const textOf = (data) => data?.choices?.[0]?.message?.content ?? data?.response_text ?? data?.answer ?? data?.reply ?? data?.reason ?? (typeof data === "string" ? data : "");
 
 const TOPIC = /^(supplier|power|payment|transport|delivery|sales|selling)s?( (origin|provider|method|network|channel)s?)?$/i;
@@ -352,6 +352,8 @@ function oneSpelling(sides) {
  *  One service alone can make a company up. */
 export function combine(answers, cascades = [], typed = "") {
   const used = answers.filter((a) => a.read);
+  // Two miners from the same builder are not an independent second opinion, so they do not count as agreeing.
+  const sameBuilder = used.length === 2 && !!used[0].builder && !!used[1].builder && used[0].builder === used[1].builder;
   const known = knownTo(cascades);
   const own = spaced(typed);
   const side = (key, kinds) =>
@@ -381,7 +383,7 @@ export function combine(answers, cascades = [], typed = "") {
           kind,
           at,
           label: KINDS[kind],
-          agreed: used.length > 1 ? said.length === used.length : null,
+          agreed: (used.length > 1 && !sameBuilder) ? said.length === used.length : null,
           said: said.map(({ miner, what, behind, ifLost }) => ({ miner, what, behind, ifLost })),
           names: bodies,
           alike: alike.filter((g) => !named.has(g.incidentId)).map((g) => ({ incidentId: g.incidentId, origin: g.seed.name, start: g.seed.start || null })),
@@ -741,6 +743,8 @@ export async function situation({ text, answers = [], domain = "", env = process
   const question = `What does this person rely on, and who relies on them: ${about}`;
   const keep = (data) => !!readAnswer(data) || saysUnclear(data);
   const maps = situationMaps();
+  const started = Date.now();
+  const TOTAL_MS = 30_000;
   const [one, two, power, coverage, domRes] = await Promise.all([
     ask(OPINIONS.primaries[0], { question: prompt }, { question, env, timeout: 30_000, keep }),
     ask(OPINIONS.primaries[1], { question: prompt }, { question, env, timeout: 30_000, keep }),
@@ -748,11 +752,31 @@ export async function situation({ text, answers = [], domain = "", env = process
     maps,
     clean ? maps.then(({ maps: cascades }) => domainExposure({ domain: clean, cascades, env })) : { dns: null, routes: [], calls: [] },
   ]);
-  const heard = [one, two].map((r) => {
+  const makeHeard = (r) => {
     const read = r.ok ? readAnswer(r.data) : null;
     const hints = r.ok && !read ? partialNeeds(r.data) : [];
-    return { miner: r.provenance.miner.name, id: r.provenance.miner.id, read, hints, ok: r.ok, cut: r.ok && !read && cutOff(r.data), unclear: r.ok && saysUnclear(r.data) };
-  });
+    return { miner: r.provenance.miner.name, id: r.provenance.miner.id, builder: r.provenance.miner.builder, read, hints, ok: r.ok, cut: r.ok && !read && cutOff(r.data), unclear: r.ok && saysUnclear(r.data) };
+  };
+  let heard = [makeHeard(one), makeHeard(two)];
+  // If one of the two failed or could not be read, and neither said the words are unclear, ask the stand-in once,
+  // inside the same total time limit. It stands in for the failed one.
+  const primaryUnclear = heard.some((h) => h.unclear);
+  const needFallback = !primaryUnclear && heard.some((h) => !h.read);
+  let fallbackRes = null;
+  if (needFallback) {
+    const remaining = Math.max(0, TOTAL_MS - (Date.now() - started));
+    if (remaining > 0) {
+      fallbackRes = await ask(OPINIONS.fallback, { question: prompt }, { question, env, timeout: remaining, keep });
+    }
+  }
+  if (fallbackRes) {
+    const fbHeard = makeHeard(fallbackRes);
+    // The stand-in only takes the place of the failed one when it actually gave a readable answer.
+    if (fbHeard.read) {
+      const idx = heard.findIndex((h) => !h.read);
+      if (idx >= 0) heard[idx] = fbHeard;
+    }
+  }
   // One "unclear" is enough. For "asdf qwerty nothing" the other miner made up a craft brewery, so an answer is no proof
   // that the words meant something.
   const unclear = heard.some((h) => h.unclear);
@@ -789,7 +813,7 @@ export async function situation({ text, answers = [], domain = "", env = process
     dnsRoutes: domRes.routes,
     news: intelRes.news,
     delays,
-    calls: [one.provenance, two.provenance, power.call, ...(domRes.calls || []), portRes.call, intelRes.call].filter(Boolean),
+    calls: [one.provenance, two.provenance, ...(fallbackRes ? [fallbackRes.provenance] : []), power.call, ...(domRes.calls || []), portRes.call, intelRes.call].filter(Boolean),
     coverage: { maps: coverage.maps.length, missed: coverage.missed, incomplete: !!coverage.incomplete },
     note: `The two ${transport(env).startsWith("telegraph") ? "Telegraph" : "AI"} services answer from general knowledge and give no source. Treat what they suggest as a list to check, not as fact.${coverage.missed ? ` ${coverage.missed} saved map${coverage.missed === 1 ? "" : "s"} could not be read, so coverage of past incidents is incomplete.` : ""}${coverage.incomplete ? " The list of found incidents could not be checked, so coverage is incomplete." : ""}`,
   };

@@ -113,7 +113,7 @@ test("both miners get the same question, and one failing leaves the other's answ
   const other = new URL(both.asked.find((x) => x.u.includes("asuraproof")).u).searchParams.get("question");
   assert.equal(sent, other);
 
-  const one = await withFetch((u) => (u.includes("sidecoo") ? new Response("no", { status: 401 }) : { answer: JSON.stringify(body) }), () => situation({ text: "I groom dogs from a trailer in Darwin", env: {} }));
+  const one = await withFetch((u) => (u.includes("telegraph-answers") ? new Response("no", { status: 500 }) : u.includes("sidecoo") ? new Response("no", { status: 401 }) : { answer: JSON.stringify(body) }), () => situation({ text: "I groom dogs from a trailer in Darwin", env: {} }));
   assert.equal(one.r.ok, true);
   assert.equal(one.r.agreed, 0);
   assert.deepEqual(one.r.heard.map((h) => h.usable), [false, true]);
@@ -127,7 +127,7 @@ test("a broken downstream list cannot name a provider or cast a vote", async () 
   const broken = `{"needs":${JSON.stringify([need("software", "calendars", ["NAB"])])},"serves":[{"kind":"customers","what":"venues"},"kind":"community"}]}`;
   assert.equal(readAnswer(chat(broken)), null);
   const complete = { needs: [need("software", "bookings")], serves: [need("customers", "venues")] };
-  const { r } = await withFetch((u) => (u.includes("sidecoo") ? chat(broken) : { answer: JSON.stringify(complete) }), () => situation({ text: "I schedule costume fittings for dancers", env: {} }));
+  const { r } = await withFetch((u) => (u.includes("telegraph-answers") ? new Response("no", { status: 500 }) : u.includes("sidecoo") ? chat(broken) : { answer: JSON.stringify(complete) }), () => situation({ text: "I schedule costume fittings for dancers", env: {} }));
   assert.equal(r.ok, true);
   assert.deepEqual(r.heard.map((h) => h.usable), [false, true]);
   assert.deepEqual(r.heard[0].partialNeeds, [{ kind: "software", label: "Software and online services", what: "calendars" }]);
@@ -423,7 +423,7 @@ test("a reply cut off mid-way says so, and its whole items are kept apart as a p
   assert.equal(cutOff(chat(whole)), false);
   assert.equal(cutOff(chat("I cannot help with that.")), false);
   const complete = { needs: [need("power", "lights")], serves: [need("customers", "drivers")] };
-  const { r } = await withFetch((u) => (u.includes("sidecoo") ? chat('{"needs":[{"kind":"supp') : { answer: JSON.stringify(complete) }), () => situation({ text: "I run a car dealership in Brisbane", env: {} }));
+  const { r } = await withFetch((u) => (u.includes("telegraph-answers") ? new Response("no", { status: 500 }) : u.includes("sidecoo") ? chat('{"needs":[{"kind":"supp') : { answer: JSON.stringify(complete) }), () => situation({ text: "I run a car dealership in Brisbane", env: {} }));
   assert.equal(r.heard[0].why, "Its answer was cut off before the end");
 });
 
