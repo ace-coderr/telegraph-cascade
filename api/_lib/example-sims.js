@@ -3,11 +3,15 @@
 // The built-in what-if examples: which requests are one of them, and how a saved result says when its "now" was read.
 import { SIM_EXAMPLES } from "../../public/simulate.js";
 
+// Raised when a simulation comes to something else, so that a result saved before is never shown again, not even at the
+// day's limit. 2: one organisation is counted once, however it is spelt.
+export const SIM_VERSION = 2;
+
 /** The file a request's result is kept in, when it is exactly one of the page's examples; otherwise null. */
 export function builtInExample({ target, durationHours, scenario, contract = "", states = [], backupHours = 0 }) {
   if (contract || states.length || Number(backupHours)) return null;
   const x = SIM_EXAMPLES.find((e) => e.target === target && e.hours === Number(durationHours) && e.scenario === scenario);
-  return x ? `cascade/examples/sim-${x.target.replace(/[^a-z0-9]+/g, "-")}-${x.hours}-${x.scenario}.json` : null;
+  return x ? `cascade/examples/sim-v${SIM_VERSION}-${x.target.replace(/[^a-z0-9]+/g, "-")}-${x.hours}-${x.scenario}.json` : null;
 }
 
 const read = (at) => `${at.slice(11, 16)} UTC on ${new Date(at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}`;

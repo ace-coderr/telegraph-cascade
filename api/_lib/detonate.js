@@ -12,6 +12,7 @@ import { placeOf } from "./places.js";
 import { stateOf } from "./cascade.js";
 import { COMPANIES, core, company, listed } from "./entities.js";
 import { termsFor, NOTHING_OWED } from "./terms.js";
+import { organisations, addNode, addLink } from "./organisations.js";
 
 const DIR = path.join(process.cwd(), "public", "data", "cascades");
 const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400e3);
@@ -198,7 +199,7 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
     if (!answers.has(key)) answers.set(key, ask(miner, payload, options));
     return answers.get(key);
   };
-  const shared = { t, horizon, cascades, lags, durationHours, contract, states, backupHours, env, ask: askOnce };
+  const shared = { who: organisations(cascades), t, horizon, cascades, lags, durationHours, contract, states, backupHours, env, ask: askOnce };
   const graph = await simulate(scenario, shared);
   const all3 = [];
   for (const key of Object.keys(SCENARIOS)) all3.push(outcome(key === scenario ? graph : await simulate(key, shared), key, t));
@@ -206,7 +207,7 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
   return graph;
 }
 
-async function simulate(scenario, { t, horizon, cascades, lags, durationHours, contract, states, backupHours, env, ask }) {
+async function simulate(scenario, { who, t, horizon, cascades, lags, durationHours, contract, states, backupHours, env, ask }) {
   const sc = SCENARIOS[scenario];
   const graph = {
     schema: "cascade/1",
@@ -235,9 +236,9 @@ async function simulate(scenario, { t, horizon, cascades, lags, durationHours, c
   graph.nodes.push({ id: graph.origin, name: t.name, kind: t.kind, status: "origin", depth: 0, simulated: true });
 
   if (t.gridRegion) gridOutage(graph, t, { scenario, durationHours, horizon, states, backupHours });
-  else if (t.kind === "infrastructure") await portOutage(graph, t, { horizon, sc, lags, env, ask });
-  else if (t.kind === "provider") await providerOutage(graph, t, { horizon, sc, durationHours, cascades, env, ask });
-  else await organisationOutage(graph, t, { horizon, sc, lags, env, ask });
+  else if (t.kind === "infrastructure") await portOutage(graph, t, { who, horizon, sc, lags, env, ask });
+  else if (t.kind === "provider") await providerOutage(graph, t, { who, horizon, sc, durationHours, cascades, env, ask });
+  else await organisationOutage(graph, t, { who, horizon, sc, lags, env, ask });
 
   if (contract && typeof contract === "string") {
     const question =
@@ -281,13 +282,13 @@ async function simulate(scenario, { t, horizon, cascades, lags, durationHours, c
   return graph;
 }
 
-function relies(graph, contracts, l) {
-  if (l.to === graph.origin || graph.nodes.some((n) => n.id === l.to)) return;
-  const name = contracts.nodes.find((n) => n.id === l.to)?.name || l.to.replace(/^org:/, "");
+function relies(graph, contracts, l, who) {
+  const { id, name } = who(contracts.nodes.find((n) => n.id === l.to)?.name || l.to.replace(/^org:/, ""));
+  if (l.to === graph.origin || id === who(graph.target.name).id) return;
   // A published list's tenant of a wharf, dock or berth is at the port. A contract counterparty may be anywhere.
   const tenant = (l.evidence || []).some((e) => e.sourceType === "published list record" && /\b(tenant|berth|wharf|dock)\b/i.test(e.record || ""));
-  graph.nodes.push({ id: l.to, name, kind: "organisation", depth: 1, status: "documented", relation: l.relation, ...(l.unclear ? { unclear: true } : {}), ...(tenant ? { tenant: true } : {}) });
-  graph.links.push({ id: `sl_${graph.links.length}`, from: graph.origin, to: l.to, kind: "dependency", status: "documented", relation: `${name} ${l.relation}`, evidence: l.evidence, documented: true });
+  addNode(graph, { id, name, kind: "organisation", depth: 1, status: "documented", relation: l.relation, ...(l.unclear ? { unclear: true } : {}), ...(tenant ? { tenant: true } : {}) });
+  addLink(graph, { from: graph.origin, to: id, kind: "dependency", status: "documented", relation: `${name} ${l.relation}`, evidence: l.evidence, documented: true });
 }
 
 const contractNote = (c) =>
@@ -339,7 +340,7 @@ function gridOutage(graph, t, { scenario, durationHours, horizon, states, backup
   graph.wouldChange.push("A loss that is shorter, or that covers only part of the region.", "Generators or batteries that run for longer, or refuelling.", "Sites on a separate supply, or work moved to another state.");
 }
 
-async function organisationOutage(graph, t, { horizon, sc, lags, env, ask }) {
+async function organisationOutage(graph, t, { who, horizon, sc, lags, env, ask }) {
   const r = await ask(MINERS.dependencies, { organisation: t.name, depth: 3 }, { question: `Who relies on ${t.name}, step by step?`, env });
   graph.calls.push(r.provenance);
   const d = r.ok ? readDependencies(r.data, graph.origin) : { known: false, nodes: [], links: [] };
@@ -350,7 +351,7 @@ async function organisationOutage(graph, t, { horizon, sc, lags, env, ask }) {
     const downstream = (c?.links || []).filter((l) => l.direction === "downstream");
     if (c && c.known && downstream.length) {
       // Contract links show who relies on it. They are listed, and never counted as exposed.
-      for (const l of downstream) relies(graph, c, l);
+      for (const l of downstream) relies(graph, c, l, who);
       graph.durationMatters = false;
       graph.assumptions.push(contractNote(c));
       if (!r.ok) graph.openQuestions.push(`The provider that looks up who relies on whom did not answer (${r.provenance.error}).`);
@@ -362,42 +363,44 @@ async function organisationOutage(graph, t, { horizon, sc, lags, env, ask }) {
     return;
   }
   const ref = (role) => lags.summary[role] || lags.summary["relies on it"] || { median: 7, min: 7, max: 7, n: 0, cases: [] };
-  const byName = new Map(d.nodes.map((n) => [n.id, n]));
   const items = (r.data?.result?.relies_on_it || []).filter((x) => x.order <= sc.maxOrder);
-  const seen = new Set();
+  const self = who(t.name).id;
   for (const item of items) {
     let prev = graph.origin,
+      hop = 0,
       lagSoFar = 0;
-    for (const [i, step] of (item.path || []).entries()) {
-      const id = keyOf(step.customer);
+    for (const step of item.path || []) {
+      const supplier = who(step.supplier),
+        customer = who(step.customer);
+      // Two spellings of one organisation are not a step, and a company is not its own customer.
+      if (customer.id === self) {
+        (prev = graph.origin), (hop = 0), (lagSoFar = 0);
+        continue;
+      }
+      if (customer.id === supplier.id) continue;
       const role = "relies on it";
       const lag = Math.max(1, Math.round(ref(role).median * sc.speed));
       lagSoFar += lag;
-      if (!seen.has(id)) {
-        seen.add(id);
-        graph.nodes.push({
-          id,
-          name: byName.get(id)?.name || step.customer,
-          kind: "organisation",
-          depth: i + 1,
-          status: status(lagSoFar, horizon),
-          exposedFromDay: lagSoFar,
-          simulated: true,
-          relation: `relies on ${step.supplier} for ${step.supplies}`,
-        });
-      }
-      const from = prev === graph.origin && i === 0 ? graph.origin : keyOf(step.supplier);
-      const said = `${step.customer} relies on ${step.supplier} for ${step.supplies}`;
-      prev = id;
+      hop++;
+      addNode(graph, {
+        id: customer.id,
+        name: customer.name,
+        kind: "organisation",
+        depth: hop,
+        status: status(lagSoFar, horizon),
+        exposedFromDay: lagSoFar,
+        simulated: true,
+        relation: `relies on ${supplier.name} for ${step.supplies}`,
+      });
+      const from = prev === graph.origin || supplier.id === self ? graph.origin : supplier.id;
+      prev = customer.id;
       // Paths to different companies share their first steps, which are one line on the map.
-      if (graph.links.some((l) => l.from === from && l.to === id && l.relation === said)) continue;
-      graph.links.push({
-        id: `sl_${graph.links.length}`,
+      addLink(graph, {
         from,
-        to: id,
+        to: customer.id,
         kind: "dependency",
         status: status(lagSoFar, horizon),
-        relation: said,
+        relation: `${customer.name} relies on ${supplier.name} for ${step.supplies}`,
         evidence: [{ quote: step.quote, url: step.source_url, publishedAt: step.document_date, sourceType: step.source_type }],
         documented: true,
         exposedFromDay: lagSoFar,
@@ -417,7 +420,7 @@ async function organisationOutage(graph, t, { horizon, sc, lags, env, ask }) {
   if (!items.length) graph.openQuestions.push(`Nobody is on record as relying on ${t.name}.`);
 }
 
-async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, env, ask }) {
+async function providerOutage(graph, t, { who, horizon, sc, durationHours, cascades, env, ask }) {
   const domains = t.domains.slice(0, 18);
   const batches = [];
   for (let i = 0; i < domains.length; i += 6) batches.push(domains.slice(i, i + 6));
@@ -444,9 +447,9 @@ async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, 
       const any = org.services.filter((s) => s.exposure === "full");
       const hit =
         scenarioPick(sc, { wholly, any, affected: org.affected });
-      const name = names.get(org.domain) || org.domain;
-      graph.nodes.push({
-        id: keyOf(name),
+      const { id, name } = who(names.get(org.domain) || org.domain, org.domain);
+      addNode(graph, {
+        id,
         name,
         domain: org.domain,
         kind: "organisation",
@@ -456,10 +459,9 @@ async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, 
         services: hit.map((s) => ({ service: s.service, hostname: s.hostname, effect: s.effect })),
         affected: org.affected,
       });
-      graph.links.push({
-        id: `sl_${graph.links.length}`,
+      addLink(graph, {
         from: graph.origin,
-        to: keyOf(name),
+        to: id,
         kind: "outage",
         status: hit.length ? "simulated" : "unknown",
         relation: hit.length ? `${[...new Set(hit.map((s) => s.service))].join(", ")} fail${hit.length === 1 ? "s" : ""}` : "No reliance seen in public DNS",
@@ -479,10 +481,12 @@ async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, 
       for (const g of cascades) {
         if (g.origin !== n.id) continue;
         for (const l of g.links.filter((x) => x.kind === "dependency" && x.from === n.id && x.direction === "downstream")) {
-          const dep = g.nodes.find((x) => x.id === l.to);
-          if (!dep || graph.nodes.some((x) => x.id === dep.id)) continue;
-          graph.nodes.push({ id: dep.id, name: dep.name, kind: "organisation", depth: 2, status: sc.unknownExposed ? "simulated" : "unknown", simulated: true, assumed: true });
-          graph.links.push({ id: `sl_${graph.links.length}`, from: n.id, to: dep.id, kind: "dependency", status: sc.unknownExposed ? "simulated" : "unknown", relation: l.relation, evidence: l.evidence, documented: true });
+          const found = g.nodes.find((x) => x.id === l.to);
+          if (!found) continue;
+          const dep = who(found.name, found.domain);
+          if (dep.id === who(t.provider || t.name).id) continue;
+          addNode(graph, { id: dep.id, name: dep.name, kind: "organisation", depth: 2, status: sc.unknownExposed ? "simulated" : "unknown", simulated: true, assumed: true });
+          addLink(graph, { from: n.id, to: dep.id, kind: "dependency", status: sc.unknownExposed ? "simulated" : "unknown", relation: l.relation, evidence: l.evidence, documented: true });
         }
       }
     }
@@ -497,7 +501,7 @@ async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, 
   const uses = cascades
     .flatMap((g) => g.links)
     .filter((l) => l.kind === "infrastructure" && l.status === "observed" && l.to === "provider:" + provider.toLowerCase())
-    .flatMap((l) => domains.filter((x) => l.relation.startsWith(x.domain + " ")).map((x) => [x.name, l.relation]));
+    .flatMap((l) => domains.filter((x) => l.relation.startsWith(x.domain + " ")).map((x) => [who(x.name, x.domain).name, l.relation]));
   graph.terms = termsFor(provider, uses, { 24: 24, 168: 168, 720: 720 }[durationHours], { region: t.region || null });
   const same = "public internet records show who uses it, not how long each could cope without it";
   graph.assumptions.push(
@@ -515,7 +519,7 @@ function scenarioPick(sc, { wholly, any, affected }) {
   return any;
 }
 
-async function portOutage(graph, t, { horizon, sc, lags, env, ask }) {
+async function portOutage(graph, t, { who, horizon, sc, lags, env, ask }) {
   const [portRes, contractsRes] = await Promise.all([
     ask(MINERS.port, { port: t.port || "Melbourne" }, { question: `What are current congestion, wait hours and stevedores at ${t.name}?`, env }),
     ask(MINERS.contracts, { organisation: t.name }, { question: `Which published tenants and users rely on ${t.name}?`, env }),
@@ -537,19 +541,18 @@ async function portOutage(graph, t, { horizon, sc, lags, env, ask }) {
   const stepLag = Math.max(1, Math.round(lagBase * sc.speed));
 
   const tenants = (contracts?.links || []).filter((l) => l.direction === "downstream");
-  for (const l of tenants) relies(graph, contracts, l);
+  for (const l of tenants) relies(graph, contracts, l, who);
   if (tenants.length) graph.assumptions.push(contractNote(contracts));
   const seen = new Set(graph.nodes.map((n) => n.id).filter((id) => id !== graph.origin));
 
   if (port?.stevedores?.length) {
     for (const sName of port.stevedores) {
-      const sid = keyOf(sName);
-      if (seen.has(sid)) continue;
+      const { id: sid, name } = who(sName);
       seen.add(sid);
       const stLag = Math.max(1, Math.round(sc.speed));
-      graph.nodes.push({
+      addNode(graph, {
         id: sid,
-        name: sName,
+        name,
         kind: "organisation",
         depth: 1,
         status: status(stLag, horizon),
@@ -558,13 +561,12 @@ async function portOutage(graph, t, { horizon, sc, lags, env, ask }) {
         stevedore: true,
         relation: "runs a container terminal there",
       });
-      graph.links.push({
-        id: `sl_${graph.links.length}`,
+      addLink(graph, {
         from: graph.origin,
         to: sid,
         kind: "dependency",
         status: status(stLag, horizon),
-        relation: `${sName} operates container berths at ${t.name}`,
+        relation: `${name} operates container berths at ${t.name}`,
         evidence: [{ record: `Countersign Maritime (#6596) lists ${sName} as a stevedore at ${t.name}.`, url: null, publisher: "Countersign Maritime (#6596)", publishedAt: null, sourceType: "register record" }],
         documented: true,
         exposedFromDay: stLag,
