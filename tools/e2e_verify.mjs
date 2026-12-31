@@ -7,6 +7,7 @@ import { readAnswer, combine, nextQuestions } from "../api/_lib/situation.js";
 import { shared } from "../api/_lib/chain.js";
 import { reports as checkableReports } from "../public/assurance.js";
 import { townIn } from "../api/_lib/conditions.js";
+import { townPlace } from "../api/_lib/grid.js";
 import { loadCascades } from "../api/_lib/detonate.js";
 import { keepReason } from "../api/_lib/guard.js";
 import { settle as settleMap, runFindings } from "../public/core.js";
@@ -694,7 +695,7 @@ try {
         assert.ok(await page.locator(".mine").count(), "pressing the map keeps the case open");
         await page.evaluate(axe);
         assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations.filter((v) => ["serious", "critical"].includes(v.impact)).map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))])), [], "the case form is accessible");
-        await page.getByRole("button", { name: "Back to the incident map" }).click();
+        await page.getByRole("button", { name: "Back to your map" }).click();
         assert.equal(await page.locator(".sim-banner:not([hidden]), .stage .node[data-id^='mine:']:not(.leaving)").count(), 0, "the real map comes back");
         // The old record card's button label is aria-only: find it by the section it sits in and the name it shows.
         const recordCard = page
@@ -747,7 +748,7 @@ try {
         await page.waitForFunction(() => !document.querySelector('.stage .node[data-id="rip:queue"]:not(.leaving)'), null, { timeout: 10000 });
         assert.equal(sent.length, sentBefore, "changing assumptions asks the miners nothing");
         assert.match(await page.locator(".case-out").innerText(), /covered/i);
-        await page.getByRole("button", { name: /incident map/ }).last().click();
+        await page.getByRole("button", { name: /go back to your map|^Back to your map/ }).last().click();
         assert.equal(await page.locator(".stage .basemap.no-geo").count(), 0, "the basemap returns with the real map");
         assert.equal(await page.locator('.stage .node[data-id^="rip:"]:not(.leaving)').count(), 0, "the real map comes back");
 
@@ -1259,6 +1260,8 @@ try {
       await page.route("**/api/situation?*", (r) => r.fulfill({ json: { ok: false } }));
       const flat = async (what) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector("#scroll").scrollWidth <= document.querySelector("#scroll").clientWidth + 1), `${where}: nothing scrolls sideways, ${what}`);
       const clean = async (what) => {
+        // The menu's marker fades to the page just opened; a colour read half way through is neither.
+        await page.waitForFunction(() => !document.getAnimations().some((a) => a.transitionProperty && a.effect?.target?.closest?.("#rail")));
         await page.evaluate(axe);
         assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations.map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))])), [], `${where}: ${what}`);
       };
@@ -1610,6 +1613,125 @@ try {
     assert.match(await page.locator(".used-by").innerText(), /^Used by \d+ organisations on our maps\.$/);
     await ctx.close();
   }
+  // A visitor's own situation is drawn as a map the moment the answer is here: on a phone and a computer, in both themes.
+  for (const [w, h, mobile] of [[390, 844, true], [1440, 900, false]])
+    for (const theme of ["light", "dark"]) {
+      const where = `${w}x${h} ${theme}`;
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile, reducedMotion: "reduce", colorScheme: theme });
+      await ctx.addInitScript((t) => localStorage.setItem("cascade-theme", t), theme);
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (m) => m.type() === "error" && !/net::ERR|Failed to load resource/.test(m.text()) && errors.push(m.text()));
+      await page.route("https://**/*", (r) => r.abort());
+      let answer;
+      const held = new Promise((r) => (answer = r));
+      const sent = [];
+      await page.route("**/api/situation", async (r) => {
+        sent.push(r.request().postDataJSON());
+        await held;
+        await r.fulfill({ json: { ...situationReply(sent.at(-1)), states: ["TAS"], town: "Hobart", place: townPlace("TAS", "Hobart") } });
+      });
+      await page.route("**/api/situation?*", (r) => r.fulfill({ json: { ok: false } }));
+      const drawn = () => page.locator(".stage .node:not(.leaving)").evaluateAll((xs) => xs.map((x) => x.dataset.id));
+      const node = (id) => page.locator(`.stage .node[data-id="${id}"]:not(.leaving)`);
+      const level = async (step) => {
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${where}: ${step}: no sideways scrolling`);
+        const over = await page.evaluate(() => {
+          const names = [...document.querySelectorAll(".stage .node:not(.leaving):not(.label-off) .label")].map((t) => ({ t: t.textContent, b: t.getBoundingClientRect() }));
+          return names.flatMap((a, i) => names.slice(i + 1).filter((b) => Math.min(a.b.right, b.b.right) - Math.max(a.b.left, b.b.left) > 4 && Math.min(a.b.bottom, b.b.bottom) - Math.max(a.b.top, b.b.top) > 5).map((b) => `${a.t} / ${b.t}`));
+        });
+        assert.deepEqual(over, [], `${where}: ${step}: no name over another`);
+      };
+      await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
+      await page.locator(".try-chip", { hasText: "cafe" }).click();
+      // On its way: the town in the words is shown, not an empty map.
+      await node("me:you").waitFor({ state: "attached", timeout: 20000 });
+      assert.deepEqual(await drawn(), ["me:you"], where);
+      assert.match(await node("me:you").getAttribute("aria-label"), /You, in Hobart/);
+      answer();
+      await page.waitForSelector(".brief.about", { timeout: 20000 });
+      await node("me:need:power").waitFor({ state: "attached" });
+      await page.waitForTimeout(900);
+      const all = await drawn();
+      for (const id of ["me:you", "me:need:payments", "me:need:power", "me:serve:customers", "me:org:NAB", "me:org:CBA"]) assert.ok(all.includes(id), `${where}: ${id} is drawn: ${all}`);
+      // Fitted: you are on the map, clear of the panel, and your name is shown.
+      const at = await node("me:you").locator(".dot").boundingBox();
+      const panel = await page.locator(".panel.right").boundingBox();
+      assert.ok(at.x >= 0 && at.y >= 0 && at.x + at.width <= w && at.y + at.height <= h, `${where}: you are in view`);
+      assert.ok(mobile ? at.y + at.height <= panel.y : at.x >= panel.x + panel.width, `${where}: you are clear of the panel`);
+      assert.equal(await node("me:you").evaluate((e) => e.classList.contains("label-off")), false);
+      // What could stop you first stands out, and nothing suggested looks confirmed.
+      assert.equal(await page.locator(".stage .node.first:not(.leaving)").count(), 1);
+      assert.match(await page.locator(".stage .node.first:not(.leaving)").textContent(), /Could stop you first/);
+      assert.ok((await page.locator(".stage .link.ai:not(.leaving)").count()) > 0);
+      assert.notEqual(await page.locator(".stage .link.ai:not(.leaving) .line").first().evaluate((e) => getComputedStyle(e).strokeDasharray), "none", `${where}: a suggestion is dashed`);
+      assert.equal(await page.locator(".stage .link.ai .line[pathLength]").count(), 0);
+      assert.equal(await page.locator(".stage .node.s-confirmed").count(), 0);
+      assert.equal(await page.locator(".sim-banner:not([hidden])").count(), 0, `${where}: your own map is not called a simulation`);
+      await level("the answer");
+      if (process.env.CASCADE_SHOTS) await page.screenshot({ path: `${process.env.CASCADE_SHOTS}/own-${mobile ? "phone" : "computer"}-${theme}.png` });
+      await page.locator("#map-ui .own-legend summary").click();
+      assert.match(await page.locator("#map-ui .own-legend").innerText(), /Dashed line: suggested by AI, not checked[\s\S]*Nobody is counted as affected/);
+      await page.locator("#map-ui .own-legend summary").click();
+      await page.evaluate(axe);
+      assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations.filter((v) => ["serious", "critical"].includes(v.impact)).map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))])), [], `${where}: your own map is accessible`);
+      // The map opens its line in the panel, by pointer and by keyboard, and a line lights up its part of the map.
+      const marked = () => page.evaluate(() => [...document.querySelectorAll("#right [aria-current]")].map((e) => e.dataset.map));
+      await node("me:need:power").dispatchEvent("click");
+      assert.deepEqual(await marked(), ["me:need:power"]);
+      assert.ok(await page.locator('#right [data-map="me:need:power"][aria-current]').isVisible(), `${where}: its line is opened`);
+      await node("me:org:CBA").focus();
+      await page.keyboard.press("Enter");
+      assert.deepEqual(await marked(), ["me:org:CBA"]);
+      await page.keyboard.press("Escape");
+      assert.deepEqual(await marked(), []);
+      await page.locator(".short").getByRole("button", { name: /show on the map$/ }).click();
+      assert.equal(await page.locator(".stage .node.selected").count(), 1, `${where}: the line lights up the map`);
+      assert.ok(await page.locator(".stage .node.first.selected").count());
+      // A case replaces the map, and closing it brings this one back.
+      await unfold(page);
+      await page.getByRole("button", { name: "What if this failed? Electricity" }).click();
+      await node("mine:power").waitFor({ state: "attached", timeout: 10000 });
+      assert.ok(!(await drawn()).includes("me:you"), `${where}: the case has its own map`);
+      await page.getByRole("button", { name: "Back to your map" }).click();
+      await node("me:you").waitFor({ state: "attached" });
+      assert.deepEqual((await drawn()).sort(), [...all].sort(), `${where}: your map is back`);
+      // So with a record: its own map, with you on it, and a button on the map to come back.
+      await unfold(page);
+      await page.locator('.brief.about section:has-text("What has happened") .route.action').first().click();
+      await node("you").waitFor({ state: "attached", timeout: 20000 });
+      await page.locator("#map-ui").getByRole("button", { name: "Back to your map" }).click();
+      await node("me:you").waitFor({ state: "attached" });
+      // Another page shows its own map, and yours is still there on coming back.
+      if (mobile) await page.locator("#menu-btn").click();
+      await page.locator("#rail a[href^='/affected']:visible").first().click();
+      // The incident last opened, which is the one the record was on.
+      await page.waitForFunction(() => document.querySelectorAll('.stage .node.origin:not(.leaving)[data-id^="org:"]').length === 1, null, { timeout: 20000 });
+      const hack = new URL(page.url()).searchParams.get("id");
+      const began = JSON.parse(fs.readFileSync(`public/data/cascades/${hack}.json`, "utf8")).origin;
+      assert.ok((await drawn()).includes(began), `${where}: ${hack} is the map on screen`);
+      assert.ok(!(await drawn()).some((id) => id.startsWith("me:")), `${where}: the hack has its own map`);
+      await page.goBack();
+      await node("me:you").waitFor({ state: "attached", timeout: 20000 });
+      assert.equal(sent.length, 1, `${where}: nothing more was asked`);
+      // Names are placed once the map has come to rest.
+      await page.waitForTimeout(900);
+      await level("back again");
+
+      // A what-if that is refused shows what was asked about and nothing that says it ran, or another hack.
+      await page.route("**/api/detonate", (r) => (r.request().method() === "POST" ? r.fulfill({ status: 429, json: { ok: false, limited: "The limit is reached." } }) : r.continue()));
+      await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
+      await page.locator(".try-chip", { hasText: "AWS Sydney" }).click();
+      await node("provider:aws-sydney").waitFor({ state: "attached", timeout: 30000 });
+      assert.deepEqual(await drawn(), ["provider:aws-sydney"], where);
+      assert.match(await node("provider:aws-sydney").textContent(), /Not simulated/);
+      assert.equal(await page.locator(".sim-banner:not([hidden])").count(), 0);
+      assert.deepEqual(errors, [], where);
+      await ctx.close();
+    }
+  console.log("Your own situation map journeys passed");
+
   assert.deepEqual([...printed], [], "no page prints null, undefined, NaN or an unfilled ${...}");
   console.log("Headless Chrome E2E (4 viewports x 2 themes x 9 routes, guided steps, CSP, axe, journeys, reduced motion): ALL PASSED");
 } finally {

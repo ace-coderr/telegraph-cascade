@@ -300,7 +300,7 @@ function modelView(r, ripple, ctx) {
       el("p", "", "Spare capacity is the provider's daily capacity minus its usual day. Demand above that spare queues and builds each day. If the extra load stops, the backlog clears at the spare rate; with no spare it does not clear while the rush lasts."),
       el("p", "muted", "The possible extra bill assumes every one of your own units carries the surcharge for each of the days. Queue and bill are never added together. A simulation, not a forecast."),
     ),
-    div("row wrap", btn("btn outline", "Close this and go back to the incident map", () => ctx.close(), icon("map", 15), "Back to the incident map")),
+    div("row wrap", btn("btn outline", "Close this and go back to your map", () => ctx.close(), icon("map", 15), "Back to your map")),
   );
   s.classList.add("mine");
   results();

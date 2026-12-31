@@ -2335,3 +2335,225 @@ dialog::backdrop {
 .found-card .badge::before {
   background: var(--sc, var(--muted));
 }
+
+/* ---------- your own situation on the map ---------- */
+/* What an AI service suggested looks possible: dashed and soft, never a solid line. */
+svg .link.ai,
+svg .link.typed {
+  --c: #9cc4e4;
+}
+svg .link.ai .line,
+svg .link.typed .line {
+  stroke: var(--c);
+  stroke-dasharray: calc(4px * var(--zk)) calc(6px * var(--zk));
+  opacity: 0.6;
+}
+/* A faint incident link on your own map is dotted, so it is told apart from a bright one. */
+.situation svg .link.possible.possible .line {
+  stroke-dasharray: calc(1px * var(--zk)) calc(5px * var(--zk));
+  opacity: 0.55;
+}
+.situation .node.possible .glyph {
+  opacity: 0.85;
+}
+.situation .node.possible .dot {
+  stroke-width: 1.8;
+}
+/* Nothing here is drawn on from one end: a dashed line that was would be solid while it was drawn. */
+@media (prefers-reduced-motion: no-preference) {
+  svg .link.ai.entering .line,
+  svg .link.typed.entering .line,
+  .situation svg .link.possible.entering .line {
+    animation: own-fade 620ms var(--ease) var(--delay, 0ms) backwards;
+  }
+}
+svg .link.ai .flow,
+svg .link.typed .flow {
+  display: none;
+}
+svg .link.ai .arrowhead,
+svg .link.typed .arrowhead {
+  fill: var(--c);
+  opacity: 0.65;
+}
+svg .link.first {
+  --c: #ffd166;
+}
+svg .link.ai.first .line {
+  opacity: 1;
+  stroke-width: calc(2.8px * var(--zk));
+}
+svg .link.ai.on-path .line,
+svg .link.ai.hot .line,
+svg .link.typed.on-path .line,
+svg .link.typed.hot .line {
+  opacity: 1;
+  stroke-width: calc(3px * var(--zk));
+}
+.node.you {
+  --c: #7ee0ff;
+}
+.node.you .dot {
+  fill: #7ee0ff;
+  stroke: #fff;
+  stroke-width: 2;
+}
+.node.you.unplaced .dot {
+  fill: #0a3550;
+}
+.node.you .mark {
+  fill: none;
+  stroke: #7ee0ff;
+  stroke-width: 1.5;
+}
+/* Only a state is known, so no spot is marked. */
+.node.you.area .mark {
+  display: none;
+}
+/* The status dot of the panels has a fixed size, which would shrink these squares too. */
+.node.thing .dot {
+  width: 17px;
+  height: 17px;
+  fill: #12344c;
+  stroke: #9cc4e4;
+  stroke-width: 1.8;
+  stroke-dasharray: 3 2.5;
+}
+.node.thing.serve .dot {
+  stroke: #8fe3c0;
+  fill: #10382f;
+}
+.node.thing.first .dot {
+  width: 20px;
+  height: 20px;
+}
+.node.first .dot {
+  fill: #5a4310;
+  stroke: #ffd166;
+  stroke-dasharray: 4 2;
+}
+.node.first .mark {
+  fill: none;
+  stroke: #ffd166;
+  stroke-width: 2.5;
+}
+.node.first .pulse {
+  stroke: #ffd166;
+}
+.node .label .tag {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  fill: #b8cfdf;
+}
+.node.first .label {
+  font-size: 14px;
+  font-weight: 700;
+  fill: #ffe09a;
+}
+.node.first .label .tag {
+  fill: #ffd166;
+}
+.node.you .label {
+  font-size: 14px;
+  font-weight: 700;
+  fill: #bfefff;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .node.first .pulse {
+    animation: pulse 3.2s var(--ease) infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .node.first .pulse.late {
+    animation-delay: 1.6s;
+  }
+  svg .link.first .line {
+    animation: first-dash 1.1s linear infinite;
+  }
+  svg .link.first.entering .line {
+    animation: own-fade 620ms var(--ease) var(--delay, 0ms) backwards;
+  }
+}
+@keyframes own-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes first-dash {
+  to {
+    stroke-dashoffset: calc(-10px * var(--zk));
+  }
+}
+
+.lg.own-you i {
+  background: #7ee0ff;
+  box-shadow: 0 0 0 1.5px #fff;
+}
+.lg.shape-sector.own-thing i {
+  background: #12344c;
+  border: 1.5px dashed #9cc4e4;
+}
+.lg.shape-sector.own-serve i {
+  background: #10382f;
+  border: 1.5px dashed #8fe3c0;
+}
+.lg.own-org i {
+  background: #0a1b2b;
+  border: 1.5px dashed #ffbb5c;
+}
+.lg.own-first i {
+  background: #5a4310;
+  border: 2px solid #ffd166;
+}
+.lg.own-line i {
+  width: 22px;
+  height: 0;
+  border-radius: 0;
+  background: none;
+  border-top: 2px dashed #9cc4e4;
+}
+.lg.own-line.record i {
+  border-top: 2px solid var(--o1);
+}
+.lg.own-line.possible i {
+  border-top: 2px dotted #7d93a6;
+}
+.own-legend small {
+  display: block;
+  padding-bottom: 2px;
+}
+
+/* A name in the answer that shows its part of the map. */
+.on-map {
+  display: inline;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+small .on-map {
+  padding: 3px 0;
+}
+.short-what .on-map {
+  display: inline-block;
+}
+.short-what .on-map::first-letter {
+  text-transform: uppercase;
+}
+.strand[data-map] {
+  cursor: pointer;
+  border-radius: 8px;
+}
+.strand[aria-current="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.on-map[aria-current="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: 4px;
+}

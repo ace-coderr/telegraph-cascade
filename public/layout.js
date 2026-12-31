@@ -207,6 +207,71 @@ export function ringLayout(graph, { showProviders = false, exposure = null } = {
   return pos;
 }
 
+// A person's own situation. You are where you said, a named organisation is at its head office when one is on record,
+// and everything else takes a free spot on land near what it belongs to, with room for its name. What you rely on goes
+// to one side of you and who relies on you to the other: left and right, or above and below where one side is sea.
+const COL = 84;
+const ROW = 27;
+const near = (a, b) => ((a[0] - b[0]) / 66) ** 2 + ((a[1] - b[1]) / 23) ** 2 < 1;
+// Land is not enough for your own situation: a customer drawn in New Zealand or Timor would read as being there.
+const [EAST, NORTH] = [project(154, -10)[0], project(154, -10)[1]];
+const australian = (xy) => xy[0] <= EAST && xy[1] >= NORTH && onLand(xy);
+// Which way "who relies on you" may lie from you, the plainest first.
+const DIVIDES = [[1, 0], [0, 1], [1, 1], [1, -1], [1, 2], [1, -2], [2, 1], [2, -1], [-1, 1], [0, -1], [-1, 0]];
+export function situationLayout(graph) {
+  const pos = new Map();
+  const you = graph.nodes.find((n) => n.you);
+  // With no You, as for a what-if that did not run, each thing is where our records put it, and nowhere else.
+  if (!you) {
+    for (const { id, place } of graph.nodes) {
+      const area = place?.lat == null && AREA[place?.area] ? place.area : null;
+      pos.set(id, { xy: place?.lat != null ? onMap(place) : [...(area ? AREA[area] : CENTER)], placed: place?.lat != null || !!area, ...(area ? { area } : {}), overseas: place?.lat != null && place.country !== "Australia" });
+    }
+    return pos;
+  }
+  const p = you.place;
+  const area = p?.lat == null && AREA[p?.area] ? p.area : null;
+  const here = p?.lat != null ? onMap(p) : area ? [...AREA[area]] : [...CENTER];
+  pos.set(you.id, { xy: [...here], placed: p?.lat != null || !!area, ...(area ? { area } : {}) });
+  // Real positions first, so nothing is put on top of them.
+  const held = graph.nodes.filter((n) => !n.you && n.place?.lat != null);
+  for (const n of held) pos.set(n.id, { xy: onMap(n.place), placed: true, overseas: n.place.country !== "Australia" });
+  relax(pos, graph);
+  pos.get(you.id).xy = [...here];
+  delete pos.get(you.id).home;
+
+  const spots = [];
+  for (let j = -18; j <= 18; j++)
+    for (let i = -6; i <= 6; i++) {
+      const xy = [here[0] + i * COL + (j % 2 ? COL / 2 : 0), here[1] + j * ROW];
+      // Clear of you and your name, and on land.
+      if (((xy[0] - here[0]) / 72) ** 2 + ((xy[1] - here[1]) / 36) ** 2 >= 1 && australian(xy) && ![...pos.values()].some((v) => near(v.xy, xy))) spots.push(xy);
+    }
+  const rest = graph.nodes.filter((n) => !pos.has(n.id));
+  // What you rely on goes on one side of you and who relies on you on the other: left and right where there is land
+  // for both, else above and below, else across a slant, as in a corner of the coast.
+  const many = (sign) => rest.filter((n) => (n.side === "serves") === (sign === 1)).length;
+  const lean = (s, d) => (s[0] - here[0]) * d[0] + (s[1] - here[1]) * d[1];
+  const room = (d, sign) => spots.filter((s) => lean(s, d) * sign > 0 && Math.hypot(s[0] - here[0], s[1] - here[1]) < 340).length;
+  const toward = DIVIDES.find((d) => room(d, -1) >= many(-1) && room(d, 1) >= many(1)) || DIVIDES[0];
+  const wrong = (n, s) => (lean(s, toward) * (n.side === "serves" ? 1 : -1) <= 0 ? 600 : 0);
+  const far = (a, b) => Math.hypot((a[0] - b[0]) / 1.6, a[1] - b[1]);
+  const take = (n, cost) => {
+    let best = -1;
+    for (let i = 0; i < spots.length; i++) if (best < 0 || cost(spots[i]) < cost(spots[best])) best = i;
+    const xy = best < 0 ? ashore([here[0] + (n.side === "serves" ? 90 : -90), here[1]]) : spots.splice(best, 1)[0];
+    pos.set(n.id, { xy, placed: false });
+  };
+  // What you rely on and who relies on you, close to you. Then what is named under each, beyond and below it.
+  // What could stop you first takes the nearest spot of all.
+  for (const n of rest.filter((x) => !x.under).sort((a, b) => !!b.first - !!a.first)) take(n, (s) => far(s, here) + wrong(n, s));
+  for (const n of rest.filter((x) => x.under)) {
+    const at = pos.get(n.under)?.xy || here;
+    take(n, (s) => far(s, at) + 0.35 * far(s, here) + wrong(n, s) / 2 + (s[1] < at[1] ? 14 : 0));
+  }
+  return pos;
+}
+
 /** A curved path from a to b that bows to one side, so parallel links stay apart. */
 export function arc(a, b, seed = 0, bend = 0.18) {
   const [x1, y1] = a,
