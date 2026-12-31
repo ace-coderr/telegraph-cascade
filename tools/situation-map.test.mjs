@@ -132,7 +132,9 @@ test("what you rely on is on your left, who relies on you on your right, and it 
         const f = ownFrame(g, w, h);
         const where = `${w}x${h}, ${count} and ${serving}`;
         assert.deepEqual(f.at.get("me:you"), [0, 0], where);
-        const parts = g.nodes.filter((n) => n.cls && !n.you);
+        const parts = g.nodes.filter((n) => n.cls && !n.you && f.at.has(n.id));
+        assert.equal(parts.length, serving + (f.small ? Math.min(6, count) : count), where);
+        assert.ok(f.at.has(g.nodes.find((n) => n.first).id), `${where}: what could stop you first is always shown`);
         for (const n of parts) assert.ok(n.side === "needs" ? f.at.get(n.id)[0] < -f.r * 2 : f.at.get(n.id)[0] > f.r * 2, `${where}: ${n.id} is on its side`);
         const spots = [...f.at.values()];
         for (const [i, p] of spots.entries()) for (const q of spots.slice(i + 1)) assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) >= f.r * 2, `${where}: two parts are ${Math.hypot(p[0] - q[0], p[1] - q[1])} apart`);

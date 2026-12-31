@@ -6,6 +6,7 @@
 import { svg, icon } from "./ui.js";
 
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+const MOST = 6;
 const isOrg = (n) => !n.you && !n.cls;
 // The most important one takes the middle row, straight across from you, and the others fill in around it.
 function rows(list, count = list.length) {
@@ -23,10 +24,14 @@ function rows(list, count = list.length) {
 export function ownFrame(graph, w, h) {
   const at = new Map([["me:you", [0, 0]]]);
   const parts = graph.nodes.filter((n) => n.cls && !n.you);
-  const needs = parts.filter((n) => n.side === "needs");
   const serves = parts.filter((n) => n.side === "serves");
   const orgs = graph.nodes.filter(isOrg);
   const small = w < 640 || h < 420;
+  // A phone shows six at most, so they can be read: what could stop you first, then anything with a mark, then the rest
+  // in order. The panel below lists them all.
+  const weight = (n) => (n.first ? 3 : n.reading?.bad ? 2 : n.record === "hit" ? 1 : 0);
+  const every = parts.filter((n) => n.side === "needs");
+  const needs = small && every.length > MOST ? [...every].sort((a, b) => weight(b) - weight(a)).slice(0, MOST) : every;
   // A list someone typed is one line of each kind, so the names are what there is to see, on a phone too.
   const list = needs.length <= 1 && serves.length <= 1 && orgs.length > 0;
   const plates = [];
@@ -36,8 +41,7 @@ export function ownFrame(graph, w, h) {
     const wide = Math.min(w, 560);
     head = 30;
     const space = h - head;
-    const most = Math.max(1, Math.floor(space / 38));
-    const cols = Math.max(1, Math.ceil(needs.length / most));
+    const cols = needs.length > 3 ? 2 : 1;
     named = list;
     two = false;
     r = 16;
@@ -111,7 +115,7 @@ export function ownFrame(graph, w, h) {
     const ghosts = [[-x, -gap], [-x, 0], [-x, gap], [x, -gap / 2], [x, gap / 2]];
     return { at, small, r: small ? 16 : 23, two: false, named: false, plates: [], ghosts, shift: [0, 0], sig: `ask${small}` };
   }
-  plate(needs, typed ? "You buy from" : "You rely on", "needs");
+  plate(needs, typed ? "You buy from" : needs.length < every.length ? `You rely on (${needs.length} of ${every.length})` : "You rely on", "needs");
   plate(serves, typed ? "You sell to" : "Rely on you", "serves");
   const tops = plates.map((p) => p.y);
   const feet = plates.map((p) => p.y + p.h);
