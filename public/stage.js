@@ -132,6 +132,13 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   // Plays what follows when one part stops: it goes out, then you, then who relies on you.
   let acts = [];
   let toured = null;
+  // The map whose first demo has ended, or that someone has pressed. Its hint is not shown again.
+  let hinted = null;
+  // At rest the map shows the hint until the first demo ends, and nothing after that.
+  function idle() {
+    if (hinted === graph.incidentId) return void (say.hidden = true);
+    speak(graph.nodes.find((n) => n.first)?.id, true);
+  }
   function speak(id, rest = false) {
     const w = own && ownWords(graph, id, { rest });
     say.hidden = !w;
@@ -170,8 +177,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   function tour() {
     const first = graph.nodes.find((n) => n.first);
     if (!first) return speak(null);
+    if (toured === graph.incidentId) return idle();
     speak(first.id, true);
-    if (toured === graph.incidentId) return;
     toured = graph.incidentId;
     if (reduced()) return;
     acts.push(
@@ -181,7 +188,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         acts.push(
           setTimeout(() => {
             calm();
-            speak(first.id, true);
+            hinted = graph.incidentId;
+            if (!selected) say.hidden = true;
           }, 5200),
         );
       }, 2200),
@@ -616,7 +624,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     if (selected) select(selected, { silent: true });
     if (fitView) fit(null, { ms: firstDraw ? 900 : 500 });
     if (own && firstDraw) tour();
-    else if (own && !acts.length) speak(selected || g.nodes.find((n) => n.first)?.id, !selected);
+    else if (own && !acts.length) selected ? speak(selected) : idle();
   }
   // A company with no room of its own on a phone is shown by what it is named for.
   function onScreen(id) {
@@ -872,7 +880,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     for (const e of nodes.querySelectorAll(".selected,.on-path")) e.classList.remove("selected", "on-path");
     for (const e of links.querySelectorAll(".on-path")) e.classList.remove("on-path");
     root.classList.toggle("has-selection", !!id);
-    if (own && !id) calm(), speak(graph.nodes.find((n) => n.first)?.id, true);
+    if (own && id && !silent) hinted = graph.incidentId;
+    if (own && !id) calm(), idle();
     if (!id || !graph) return;
     if (own) id = onScreen(id);
     nodeEls.get(id)?.classList.add("selected");
