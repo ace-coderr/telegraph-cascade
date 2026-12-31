@@ -97,9 +97,11 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       if (d) for (const p of e.querySelectorAll("path")) p.setAttribute("d", d);
     }
   }
+  // The room kept under the picture for its words, on a computer.
+  const SAY = 112;
   const frameNow = (g = graph) => {
     const c = clear();
-    return ownFrame(g, c.w * unit, c.h * unit - (innerWidth < 900 ? 0 : 92));
+    return ownFrame(g, c.w * unit, c.h * unit - (innerWidth < 900 ? 0 : SAY));
   };
   // How close the map is behind it: near enough to know the place, far enough to see the state around it.
   const OWN_SCALE = { town: 2.4, area: 1.5, none: 1.05 };
@@ -114,7 +116,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     const at = pos.get(YOU);
     const c = clear();
     const k = Math.min(6, OWN_SCALE[at.area ? "area" : at.placed ? "town" : "none"] * (own.small ? 0.62 : 1) / unit);
-    const lift = innerWidth < 900 ? 0 : 46;
+    const lift = innerWidth < 900 ? 0 : SAY / 2;
     placeSay();
     animateView({ k, x: c.x + c.w / 2 + own.shift[0] / unit - at.xy[0] * k, y: c.y + c.h / 2 + (own.shift[1] - lift) / unit - at.xy[1] * k }, ms);
   }
@@ -130,13 +132,13 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   // Plays what follows when one part stops: it goes out, then you, then who relies on you.
   let acts = [];
   let toured = null;
-  function speak(id) {
-    const w = own && ownWords(graph, id);
+  function speak(id, rest = false) {
+    const w = own && ownWords(graph, id, { rest });
     say.hidden = !w;
     if (!w) return;
     say.replaceChildren(
       el("strong", "", w.title),
-      ...[w.text && el("span", "", w.text), w.then && el("span", "own-then", w.then), (w.note || w.live) && el("small", "", [w.live, w.note].filter(Boolean).join(" "))].filter(Boolean),
+      ...[w.text && el("span", "", w.text), w.then && el("span", "own-then", w.then), (w.note || w.live) && el("small", "", w.live && el("span", "own-live", `${w.live} `), w.note)].filter(Boolean),
     );
   }
   function calm() {
@@ -168,7 +170,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   function tour() {
     const first = graph.nodes.find((n) => n.first);
     if (!first) return speak(null);
-    speak(first.id);
+    speak(first.id, true);
     if (toured === graph.incidentId) return;
     toured = graph.incidentId;
     if (reduced()) return;
@@ -176,7 +178,12 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       setTimeout(() => {
         if (selected || !own) return;
         play(first.id);
-        acts.push(setTimeout(calm, 5200));
+        acts.push(
+          setTimeout(() => {
+            calm();
+            speak(first.id, true);
+          }, 5200),
+        );
       }, 2200),
     );
   }
@@ -214,7 +221,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   // fitted or named there.
   function room() {
     const inset = insets();
-    if (innerWidth < 900 && graph?.situation) inset.top = Math.max(inset.top, 58);
+    if (innerWidth < 900 && graph?.situation) inset.top = Math.max(inset.top, 78);
     if (innerWidth < 900 && layout === "geo" && [...pos.values()].some((p) => p.overseas)) inset.top = Math.max(inset.top, 104 + (banner.hidden ? 0 : 42));
     return inset;
   }
@@ -609,7 +616,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     if (selected) select(selected, { silent: true });
     if (fitView) fit(null, { ms: firstDraw ? 900 : 500 });
     if (own && firstDraw) tour();
-    else if (own && !acts.length) speak(selected || g.nodes.find((n) => n.first)?.id);
+    else if (own && !acts.length) speak(selected || g.nodes.find((n) => n.first)?.id, !selected);
   }
   // A company with no room of its own on a phone is shown by what it is named for.
   function onScreen(id) {
@@ -865,7 +872,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     for (const e of nodes.querySelectorAll(".selected,.on-path")) e.classList.remove("selected", "on-path");
     for (const e of links.querySelectorAll(".on-path")) e.classList.remove("on-path");
     root.classList.toggle("has-selection", !!id);
-    if (own && !id) calm(), speak(graph.nodes.find((n) => n.first)?.id);
+    if (own && !id) calm(), speak(graph.nodes.find((n) => n.first)?.id, true);
     if (!id || !graph) return;
     if (own) id = onScreen(id);
     nodeEls.get(id)?.classList.add("selected");

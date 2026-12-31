@@ -2407,12 +2407,12 @@ svg .link.typed.hot .line {
 /* You in the middle, what you rely on to the left, who relies on you to the right. One colour for each side, gold for
    what could stop you first, and orange for what is felt when something stops. */
 .own .own-plate {
-  fill: rgb(8 26 42 / 0.72);
+  fill: rgb(8 26 42 / 0.86);
   stroke: rgb(124 199 255 / 0.3);
   stroke-width: 1;
 }
 .own .own-plate.serves {
-  fill: rgb(9 34 32 / 0.72);
+  fill: rgb(9 34 32 / 0.86);
   stroke: rgb(110 226 178 / 0.3);
 }
 .own-title {
@@ -2472,7 +2472,7 @@ svg .link.typed.hot .line {
   stroke: #fff;
   stroke-width: 3;
   stroke-linecap: round;
-  opacity: 0;
+  display: none;
   pointer-events: none;
 }
 .own .node .label {
@@ -2551,9 +2551,6 @@ svg .link.typed.hot .line {
 .own-small .node .label .what {
   font-size: 11px;
 }
-.own-small .node .label .tag {
-  display: none;
-}
 .own .node:is(:hover, :focus-visible, .hot, .selected) .glyph {
   transform: scale(calc(var(--zk) * 1.06));
 }
@@ -2571,7 +2568,7 @@ svg .link.typed.hot .line {
   stroke: #ff7a86;
 }
 .own .node.stopped .struck {
-  opacity: 1;
+  display: inline;
 }
 .own .node.stopped .label .name {
   fill: #ffb3ba;
@@ -2604,7 +2601,7 @@ svg .link.typed.hot .line {
   position: absolute;
   z-index: 5;
   width: fit-content;
-  max-width: 560px;
+  max-width: 640px;
   margin: 0 auto;
   padding: 10px 16px 11px;
   border-radius: 14px;
@@ -2647,7 +2644,7 @@ svg .link.typed.hot .line {
   .own-say strong {
     font-size: 12.5px;
   }
-  .own-say .own-then {
+  .own-say :is(.own-then, .own-live) {
     display: none;
   }
   .own-say small {
@@ -2674,6 +2671,10 @@ svg .link.typed.hot .line {
 @media (prefers-reduced-motion: no-preference) {
   .own-ghost {
     animation: own-breathe 1.8s ease-in-out calc(var(--i) * 160ms) infinite;
+  }
+  /* The marks in a part are set in place by their own transform, so the part fades in rather than growing. */
+  .own .node.entering .glyph > * {
+    animation: own-fade 420ms var(--ease) var(--delay, 0ms) backwards;
   }
   .own-plates.arrive > * {
     animation: own-fade 500ms var(--ease) backwards;

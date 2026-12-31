@@ -30,13 +30,13 @@ export function ownFrame(graph, w, h) {
   // A list someone typed is one line of each kind, so the names are what there is to see, on a phone too.
   const list = needs.length <= 1 && serves.length <= 1 && orgs.length > 0;
   const plates = [];
-  let named, r, two, left, right, head, half;
+  let named, r, two, left, right, head, half, tags = false;
 
   if (small) {
     const wide = Math.min(w, 560);
     head = 17;
     const space = h - head;
-    const most = Math.max(1, Math.floor(space / 54));
+    const most = Math.max(1, Math.floor(space / 47));
     const cols = Math.max(1, Math.ceil(needs.length / most));
     named = list;
     two = false;
@@ -49,9 +49,11 @@ export function ownFrame(graph, w, h) {
     for (let c = 0; c < cols; c++) {
       const col = rows(near.slice(c * each, (c + 1) * each));
       const pitch = Math.min(84, space / Math.max(1, each));
+      r = Math.max(12, Math.min(r, (pitch - 16) / 2));
       col.forEach((n, i) => at.set(n.id, [-step * (c + 1), (i - (col.length - 1) / 2) * pitch]));
     }
     const pitch = Math.min(84, space / Math.max(1, serves.length));
+    r = Math.max(12, Math.min(r, (pitch - 16) / 2));
     rows(serves).forEach((n, i) => at.set(n.id, [step, (i - (serves.length - 1) / 2) * pitch]));
     left = step * ((list ? 2 : cols) + 0.5);
     right = step * (list ? 2.5 : 1.5);
@@ -61,18 +63,20 @@ export function ownFrame(graph, w, h) {
     head = 34;
     const space = h - head;
     const pitch = Math.min(106, space / Math.max(1, needs.length, serves.length));
-    two = pitch >= 84;
-    r = two ? 23 : 17;
-    half = 92;
+    // Two lines of words and the mark above the first one need this much; with less, the names alone are shown.
+    two = pitch >= 102;
+    tags = pitch >= 80;
+    r = two ? 23 : Math.max(12, Math.min(17, (pitch - 22) / 2));
+    half = 96;
     const x = Math.min(250, Math.max(half + 62, w * 0.27));
     named = orgs.length > 0 && w >= x * 2 + half * 2 + 150;
     for (const [col, sign] of [[needs, -1], [serves, 1]]) rows(col).forEach((n, i) => at.set(n.id, [sign * x, (i - (col.length - 1) / 2) * pitch]));
-    const beyond = (side) => (named && orgs.some((n) => n.side === side) ? 172 : 0);
+    const beyond = (side) => (named && orgs.some((n) => n.side === side) ? 190 : 0);
     left = x + half + beyond("needs");
     right = x + half + beyond("serves");
     if (named) {
-      names(-x - half - 16, -1, space, 20);
-      names(x + half + 16, 1, space, 20);
+      names(-x - half - 16, -1, space, 23);
+      names(x + half + 16, 1, space, 23);
     }
   }
   // Names go in a list on the outer side, in the order of what they are named for.
@@ -95,7 +99,7 @@ export function ownFrame(graph, w, h) {
     const wide = small ? half - 2 : half;
     const xs = p.map((q) => q[0]);
     const ys = p.map((q) => q[1]);
-    const top = Math.min(...ys) - r - (small ? 5 : 12) - (small ? 14 : 24);
+    const top = Math.min(...ys) - r - (small ? 5 : 12) - (small ? 18 : 24);
     const foot = Math.max(...ys) + r + (two ? 40 : 21);
     plates.push({ x: Math.min(...xs) - wide, y: top, w: Math.max(...xs) - Math.min(...xs) + wide * 2, h: foot - top, title, cls });
   };
@@ -112,7 +116,7 @@ export function ownFrame(graph, w, h) {
   const tops = plates.map((p) => p.y);
   const feet = plates.map((p) => p.y + p.h);
   const [top, foot] = plates.length ? [Math.min(...tops, -r - 12), Math.max(...feet, r + 40)] : [0, 0];
-  return { at, small, r, two, named, plates, ghosts: [], shift: plates.length ? [(left - right) / 2, -(top + foot) / 2] : [0, 0], sig: `${small}${named}${r}${two}` };
+  return { at, small, r, two, tags, named, plates, ghosts: [], shift: plates.length ? [(left - right) / 2, -(top + foot) / 2] : [0, 0], sig: `${small}${named}${Math.round(r)}${two}${tags}` };
 }
 
 /** One part: a picture in a disc, its name under it, and marks for what is known now. */
@@ -149,7 +153,7 @@ export function ownNode(n, frame) {
   const under = r + (small ? 13 : 18);
   if (n.you) glyph.append(text(0, under + (small ? 2 : 4), "middle", ["name", small ? "You" : n.name], small ? (n.short ? ["what", n.short] : null) : n.reading ? [`what ${n.reading.bad ? "bad" : "good"}`, capital(n.reading.text)] : null));
   else glyph.append(text(0, under, "middle", ["name", small ? n.short : n.name], two ? (n.reading ? [`what ${n.reading.bad ? "bad" : "good"}`, n.reading.text] : n.what ? ["what", cut(n.what, 27)] : null) : null));
-  if (n.tag) glyph.lastChild.append(svg("tspan", { class: "tag", x: 0, y: -(r + 11) }, n.tag));
+  if (n.tag && frame.tags) glyph.lastChild.append(svg("tspan", { class: "tag", x: 0, y: -(r + 11) }, n.tag));
   return glyph;
 }
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -171,14 +175,19 @@ export function ownPlates(frame) {
 
 /** A line from left to right that leaves and arrives level, so many of them fan out without crossing a name. */
 export function ownPath([x1, y1], [x2, y2]) {
-  const m = (x1 + x2) / 2;
   const f = (v) => v.toFixed(1);
+  // Two names in the one list: a small bow beside it.
+  if (Math.abs(x1 - x2) < 0.01) {
+    const out = x1 + Math.min(14, Math.abs(y2 - y1) * 0.3);
+    return `M${f(x1)},${f(y1)} C${f(out)},${f(y1)} ${f(out)},${f(y2)} ${f(x2)},${f(y2)}`;
+  }
+  const m = (x1 + x2) / 2;
   return `M${f(x1)},${f(y1)} C${f(m)},${f(y1)} ${f(m)},${f(y2)} ${f(x2)},${f(y2)}`;
 }
 
 const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 /** What the map says in words for one part: what stops, what that does to you, and who feels it after you. */
-export function ownWords(graph, id) {
+export function ownWords(graph, id, { rest = false } = {}) {
   const n = graph.nodes.find((x) => x.id === id);
   if (!n) return null;
   if (n.you) return { title: n.name, text: [n.reading && `${capital(n.reading.text)}.`, n.aria].filter(Boolean).join(" "), then: "", note: "" };
@@ -188,6 +197,8 @@ export function ownWords(graph, id) {
   if (n.side === "serves") return { title: "If you stopped", text: n.loss ? `${n.name}: ${lower(n.loss)}.` : `${n.name} would feel it.`, then: "", note };
   if (!ai) return { title: n.name, text: "The companies you typed.", then: "", note: "" };
   const after = graph.nodes.filter((x) => x.side === "serves" && x.cls && x.loss);
-  const live = n.reading ? `${n.reading.text}${n.kind === "sector" && n.icon === "bolt" ? " in your state" : ""}.` : "";
-  return { title: `If ${n.what ? lower(n.what) : lower(n.name)} stopped`, text: n.loss ? `${capital(n.loss)}.` : "You would feel it.", then: after[0] ? `Then ${lower(after[0].name)}: ${lower(after[0].loss)}.` : "", note, live };
+  const live = n.reading ? `${n.reading.text}${n.icon === "bolt" ? " in your state" : ""}.` : "";
+  const thing = lower(n.what || n.name);
+  // At rest it says what could stop you first; once pressed, or while it plays, what follows if that part stops.
+  return { title: rest ? `Could stop you first: ${thing}` : `If ${thing} stopped`, text: n.loss ? `${rest ? "If it stopped: " + lower(n.loss) : capital(n.loss)}.` : "You would feel it.", then: after[0] ? `Then ${lower(after[0].name)}: ${lower(after[0].loss)}.` : "", note, live };
 }
