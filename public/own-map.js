@@ -36,7 +36,7 @@ export function ownFrame(graph, w, h) {
     const wide = Math.min(w, 560);
     head = 30;
     const space = h - head;
-    const most = Math.max(1, Math.floor(space / 47));
+    const most = Math.max(1, Math.floor(space / 40));
     const cols = Math.max(1, Math.ceil(needs.length / most));
     named = list;
     two = false;

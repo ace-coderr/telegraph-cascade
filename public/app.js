@@ -407,7 +407,7 @@ function ownLegend(g) {
       lines.includes("record") ? item("own-line record", "Bright line from an incident: our records say it reached them.") : null,
       lines.includes("possible") ? item("own-line possible", "Faint dots from an incident: linked to it, and no source says it reached them.") : null,
     ),
-    el("small", "muted", "Only you are at a real place on the map. Everything else is drawn around you so it can be read. Press a part to see what follows if it stopped. Nobody is counted as affected."),
+    el("small", "muted", "Only you are placed on the map, by the town or state you gave. Everything else is drawn around you so it can be read. Press a part to see what follows if it stopped. Nobody is counted as affected."),
   );
   box.className = "legend own-legend";
   box.querySelector("summary").replaceChildren(icon("info", 14), span("", "What the marks mean"));
