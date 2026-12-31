@@ -8,3 +8,5 @@ export const viaTelegraph = () => through;
 /** "Telegraph service", or "AI service" when the calls go straight to the miners. */
 export const service = () => (through ? "Telegraph service" : "AI service");
 export const aService = () => (through ? "A Telegraph service" : "An AI service");
+/** A service's own note may name an empty field as "null" (the port service does). On screen that reads "not given". */
+export const inWords = (note) => String(note ?? "").replace(/\bnull\b/g, "not given");

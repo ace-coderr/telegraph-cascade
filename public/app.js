@@ -13,7 +13,7 @@ import { STEPS, stepOf, inWords, head, nameOf, affectedHead, incidentOn, inciden
 import { whatNext, providerComparison } from "./insight.js";
 import { find, examples } from "./find.js";
 import { inShort, nearShort, nextSteps, tell, follow, watchWords, capitalNote } from "./next.js";
-import { setTransport, service, aService, viaTelegraph } from "./words.js";
+import { setTransport, service, aService, viaTelegraph, inWords } from "./words.js";
 import { ripplePanel, newRipple } from "./ripple-panel.js";
 import { rippleMap, aiName, traceLinks } from "./ripples.js";
 import { situationGraph, waitingGraph, typedGraph, orgId, notRunMap } from "./situation-map.js";
@@ -1731,7 +1731,7 @@ function detonateBrief(g) {
   const { hit, listed, unclear, later, unsure } = groups(g);
   const listedRow = (n) => btn("finding action", `Open ${n.name}`, () => select(n.id), div("row", el("strong", "", n.name)), el("small", "muted", n.relation || ""));
   const person = (n) => btn("finding action", `Open ${n.name}`, () => select(n.id), div("row", el("strong", "", n.name), n.exposedFromDay ? chip(`about day ${n.exposedFromDay}`, "mono") : null), el("small", "muted", n.relation || [...new Set((n.services || []).map((x) => x.service))].join(", ") || ""));
-  const [assumed, ...worked] = g.assumptions;
+  const [assumed, ...worked] = g.assumptions.map(inWords);
   return div(
     "brief sim",
     div("brief-head", el("h2", "", `If ${g.target.name} fails`), el("p", "sim-setup muted", `Simulation · ${lengthOf(d.hours)} · ${g.scenarioLabel}`), g.saved ? el("p", "notice saved-note", savedNote(g.saved)) : null, ...answer(g).map((line) => el("p", "lead", line)), el("p", "muted", "This is a what-if. It has not happened, and nobody has worked out how likely it is to happen.")),
@@ -2534,7 +2534,7 @@ function caseOutcome(r, c) {
             delay.source ? ` Source: ${delay.source}${delay.asOf ? ` (${date(delay.asOf, true)})` : ""}.` : "",
           ),
           delay.url ? link(delay.url, icon("external", 13), delay.source || "Source") : null,
-          delay.caveat ? el("small", "muted", delay.caveat) : null,
+          delay.caveat ? el("small", "muted", inWords(delay.caveat)) : null,
         )
       : delay?.status === "not-checked"
         ? el("p", "muted", `Delay figure: not checked (${delay.reason}). Starting days use Cascade's editable defaults.`)

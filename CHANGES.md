@@ -143,6 +143,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `tools/situation-map.test.mjs`, `tools/e2e_verify.mjs`, `verify.sh` | Tests for the above |
 | `public/own-map.js`, `public/situation-map.js`, `public/stage.js`, `public/layout.js`, `public/app.js`, `public/ui.js`, `public/styles.css` | From Telegraph's co-founder: the map should be the easiest thing to understand. Your own map puts you in the middle, what you rely on to your left and who relies on you to your right, each with a picture. Pressing a part plays what follows if it stops: it goes out, then you, then who relies on you, with the words beside it. What could stop you first plays once by itself. Power and storm risk carry a mark only when they were read. Only you are at a place on the map. On every map a long name is now cut between words, so a screen reader hears what is written |
 | `tools/situation-map.test.mjs`, `tools/e2e_verify.mjs` | Tests for the above |
+| `public/words.js`, `public/app.js` | The port service began writing "null" in its own note, which Simulate printed. It now reads "not given" |
 
 ## New files
 
