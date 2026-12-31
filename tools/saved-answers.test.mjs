@@ -77,7 +77,7 @@ test("The address answers a repeated question without asking anyone again", asyn
   let asks = 0;
   globalThis.fetch = async (u) => {
     asks++;
-    const body = String(u).includes("omni-chat") ? { choices: [{ message: { content: answer } }] } : { answer };
+    const body = String(u).includes("sidecoo") ? { choices: [{ message: { content: answer } }] } : { answer };
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   };
   const post = async (text) => {
