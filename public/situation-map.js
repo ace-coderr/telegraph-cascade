@@ -52,6 +52,25 @@ function placeOf(name, records, maps) {
   return held?.lat != null ? held : null;
 }
 
+// ---------- how each part looks ----------
+// A picture for each kind of thing, and one short word for it where there is little room.
+const LOOK = {
+  supplies: ["cart", "Supplies"], power: ["bolt", "Power"], water: ["drop", "Water"], fuel: ["fuel", "Fuel"], transport: ["truck", "Transport"], payments: ["card", "Payments"],
+  connection: ["wifi", "Internet"], software: ["cloud", "Software"], people: ["user", "Workers"], equipment: ["hammer", "Equipment"], rules: ["book", "Licences"], weather: ["rain", "Weather"],
+  customers: ["bag", "Customers"], resellers: ["parcel", "Businesses"], community: ["people", "Community"],
+};
+const tidy = (s) => String(s || "").trim().replace(/[.\s]+$/, "");
+/** What the grid operator's notices say for the one state the person gave. Null when it was not read. */
+function gridReading(r) {
+  const [state, more] = r.states || [];
+  if (!state || more) return null;
+  const at = (r.grid?.regions || []).find((x) => x.states?.includes(state));
+  if (!at || typeof at.supplyLost !== "boolean") return null;
+  return at.supplyLost ? { bad: true, text: "Grid outage reported" } : { bad: false, text: "No grid outage reported" };
+}
+/** The storm risk near the person. Null when it was not read, which the panel says is unknown, not low. */
+const stormReading = (now) => (now?.storm ? { bad: ["HIGH", "SEVERE"].includes(now.storm.level), text: `${now.named ? "" : `${now.city}: `}${now.storm.level.toLowerCase()} storm risk` } : null);
+
 // ---------- the map ----------
 const YOU = "me:you";
 const orgKey = (n) => n.org || plain(n.name);
@@ -60,13 +79,14 @@ export const orgId = (n) => `me:org:${orgKey(n)}`;
 const whereYouAre = (place) => (place?.lat != null ? `You, in ${place.city}` : place?.area ? "You" : "You (location not known)");
 function youNode(place) {
   const said = place?.lat != null ? "The town you named. Your exact address is not known." : place?.area ? "Only the state is known, so no point is drawn." : "No town or state was read from your words, so you are drawn in the middle of Australia.";
-  return { id: YOU, you: true, cls: "you", name: whereYouAre(place), kind: "you", status: "you", depth: null, step: 0, prio: 850, place: place || null, tags: ["you"], aria: said, chain: [] };
+  return { id: YOU, you: true, cls: "you", icon: "pin", short: place?.lat != null ? place.city : place?.area || "", name: whereYouAre(place), kind: "you", status: "you", depth: null, step: 0, prio: 850, place: place || null, tags: ["you"], aria: said, chain: [] };
 }
 const graphOf = (id, nodes, links) => ({ incidentId: id, origin: YOU, centre: YOU, situation: true, seed: { name: "You" }, nodes, links, findings: [] });
 
-/** What is shown while an answer is on its way: you, where your words put you, and nothing else. */
-export function waitingGraph(words) {
-  return graphOf(`me:wait:${hash(words)}`, [youNode(placeFromWords(words))], []);
+/** What is shown while an answer is on its way: you, where your words put you, and nothing else. `asking` keeps the two
+ *  sides open with empty places, so it is plain that something is coming. */
+export function waitingGraph(words, { asking = false } = {}) {
+  return { ...graphOf(`me:wait:${hash(words)}`, [youNode(placeFromWords(words))], []), asking };
 }
 
 /** The words a person wrote themselves, to tell what they named from what was suggested to them. */
@@ -79,8 +99,8 @@ const openly = (n, typed) => typed || (n.open ?? ((n.by?.length || 0) > 1 || (n.
  * The answer as a graph. `maps` are saved incident maps already read, by incident id: they add where an organisation on
  * record is. `by` is "you" for a list the person typed themselves, where nothing was suggested.
  */
-export function situationGraph(r, { maps = new Map(), by = "ai" } = {}) {
-  const nodes = [youNode(r.place)];
+export function situationGraph(r, { maps = new Map(), by = "ai", now = null } = {}) {
+  const nodes = [{ ...youNode(r.place), reading: stormReading(now) }];
   const links = [];
   const byId = new Map([[YOU, nodes[0]]]);
   const add = (n) => (byId.has(n.id) ? byId.get(n.id) : (nodes.push(n), byId.set(n.id, n), n));
@@ -100,11 +120,18 @@ export function situationGraph(r, { maps = new Map(), by = "ai" } = {}) {
     for (const row of rows || []) {
       const id = `me:${down ? "serve" : "need"}:${row.kind}`;
       const isFirst = !down && first?.kind === row.kind;
-      const what = first && isFirst ? first.what : "";
-      const name = isFirst && what && what.length <= 30 ? capital(what) : row.label;
+      // The thing named and what would follow are read from the one item, so the two always match.
+      const item = isFirst ? { what: first.what, ifLost: first.loss } : (row.said || []).find((x) => x.ifLost) || row.said?.[0] || {};
+      const [look, short] = LOOK[row.kind] || ["question", row.label];
       const node = add({
         id,
-        name,
+        name: row.label,
+        icon: look,
+        short,
+        what: capital(tidy(item.what)),
+        loss: tidy(item.ifLost),
+        by,
+        reading: row.kind === "power" ? gridReading(r) : row.kind === "weather" ? stormReading(now) : null,
         kind: "sector",
         status: "suggested",
         depth: 1,
@@ -155,7 +182,7 @@ export function situationGraph(r, { maps = new Map(), by = "ai" } = {}) {
     const place = placeOf(o.name, o.records, maps);
     o.node.place = place;
     const record = o.records.map((x) => x.says).join(". ");
-    o.node.aria = `Named for ${[...new Set(o.under)].join(" and ")}. ${o.typed ? "You named it." : suggested}${record ? ` On record: ${record}.` : ""}${place ? ` Head office in ${place.city}.` : " Location not known: drawn near what it is named for."}`;
+    o.node.aria = `Named for ${[...new Set(o.under)].join(" and ")}. ${o.typed ? "You named it." : suggested}${record ? ` On record: ${record}.` : ""}${place ? ` Head office in ${place.city}.` : " Its head office is not on record."}`;
   }
   for (const o of orgs.values())
     for (const x of o.records) {
@@ -173,6 +200,12 @@ export function situationGraph(r, { maps = new Map(), by = "ai" } = {}) {
       const l = link(at.id, o.node.id, at.id, possible ? { kind: "effect", status: "unknown", standing: "possible", ai: false, typed: false, relation: x.says } : { kind: "effect", status: o.node.status, standing: "consequence", ai: false, typed: false, relation: x.says });
       if (!at.chain) at.chain = [l.id, ...o.node.chain];
     }
+  // A thing with a named company that is on record carries the mark itself, for where the company has no room.
+  for (const o of orgs.values()) {
+    const under = byId.get(o.node.under);
+    const worst = o.records.some((x) => x.standing !== "possible") ? "hit" : o.records.length ? "linked" : null;
+    if (under && worst && under.record !== "hit") under.record = worst;
+  }
   return graphOf(`me:${hash(JSON.stringify([r.about, r.answers, r.place, by]))}`, nodes, links);
 }
 

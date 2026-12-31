@@ -2390,90 +2390,318 @@ svg .link.typed.hot .line {
   opacity: 1;
   stroke-width: calc(3px * var(--zk));
 }
-.node.you {
-  --c: #7ee0ff;
-}
-.node.you .dot {
-  fill: #7ee0ff;
-  stroke: #fff;
-  stroke-width: 2;
-}
-.node.you.unplaced .dot {
-  fill: #0a3550;
-}
-.node.you .mark {
-  fill: none;
-  stroke: #7ee0ff;
-  stroke-width: 1.5;
-}
-/* Only a state is known, so no spot is marked. */
-.node.you.area .mark {
-  display: none;
-}
-/* The status dot of the panels has a fixed size, which would shrink these squares too. */
-.node.thing .dot {
-  width: 17px;
-  height: 17px;
-  fill: #12344c;
-  stroke: #9cc4e4;
-  stroke-width: 1.8;
-  stroke-dasharray: 3 2.5;
-}
-.node.thing.serve .dot {
-  stroke: #8fe3c0;
-  fill: #10382f;
-}
-.node.thing.first .dot {
-  width: 20px;
-  height: 20px;
-}
-.node.first .dot {
-  fill: #5a4310;
-  stroke: #ffd166;
-  stroke-dasharray: 4 2;
-}
-.node.first .mark {
-  fill: none;
-  stroke: #ffd166;
-  stroke-width: 2.5;
-}
-.node.first .pulse {
-  stroke: #ffd166;
-}
 .node .label .tag {
   font-size: 10.5px;
   font-weight: 650;
   letter-spacing: 0.02em;
   fill: #b8cfdf;
 }
-.node.first .label {
-  font-size: 14px;
-  font-weight: 700;
-  fill: #ffe09a;
-}
-.node.first .label .tag {
-  fill: #ffd166;
-}
-.node.you .label {
-  font-size: 14px;
-  font-weight: 700;
-  fill: #bfefff;
-}
 @media (prefers-reduced-motion: no-preference) {
-  .node.first .pulse {
-    animation: pulse 3.2s var(--ease) infinite;
-    transform-box: fill-box;
-    transform-origin: center;
-  }
-  .node.first .pulse.late {
-    animation-delay: 1.6s;
-  }
   svg .link.first .line {
     animation: first-dash 1.1s linear infinite;
   }
   svg .link.first.entering .line {
     animation: own-fade 620ms var(--ease) var(--delay, 0ms) backwards;
   }
+}
+/* You in the middle, what you rely on to the left, who relies on you to the right. One colour for each side, gold for
+   what could stop you first, and orange for what is felt when something stops. */
+.own .own-plate {
+  fill: rgb(8 26 42 / 0.86);
+  stroke: rgb(124 199 255 / 0.3);
+  stroke-width: 1;
+}
+.own .own-plate.serves {
+  fill: rgb(9 34 32 / 0.86);
+  stroke: rgb(110 226 178 / 0.3);
+}
+.own-title {
+  font: 650 13px Geist, sans-serif;
+  fill: #a9d8ff;
+}
+.own-title.serves {
+  fill: #93ecc6;
+}
+.own-small .own-title {
+  font-size: 12px;
+}
+.own-ghost {
+  fill: rgb(8 26 42 / 0.6);
+  stroke: rgb(169 216 255 / 0.6);
+  stroke-width: 1.4;
+  stroke-dasharray: 4 5;
+  opacity: 0.55;
+}
+.own .node .dot {
+  fill: #0f3550;
+  stroke: #7cc7ff;
+  stroke-width: 2;
+  stroke-dasharray: none;
+}
+.own .node .pic {
+  color: #e4f4ff;
+  pointer-events: none;
+}
+.own .node.serve .dot {
+  fill: #0e3b33;
+  stroke: #6ee2b2;
+}
+.own .node.you .dot {
+  fill: #7ee0ff;
+  stroke: #fff;
+  display: inline;
+}
+.own .node.you .pic {
+  color: #05263a;
+}
+.own .node.you .mark {
+  fill: none;
+  stroke: rgb(126 224 255 / 0.55);
+  stroke-width: 1.5;
+}
+.own .node.first .dot {
+  fill: #5a4310;
+  stroke: #ffd166;
+}
+.own .node.first .mark {
+  fill: none;
+  stroke: rgb(255 209 102 / 0.6);
+  stroke-width: 2;
+}
+.own .node .struck {
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  display: none;
+  pointer-events: none;
+}
+.own .node .label {
+  font-size: 13.5px;
+  font-weight: 640;
+  transition: opacity var(--t-med), fill var(--t-med);
+}
+.own .label .what {
+  font-size: 12.5px;
+  font-weight: 480;
+  fill: #b9d2e4;
+}
+.own .label .what.good {
+  fill: #8ff0b8;
+}
+.own .label .what.bad {
+  fill: #ffb08a;
+}
+.own .label .tag {
+  font-size: 12px;
+  fill: #ffd166;
+}
+.own .node.you .label {
+  font-size: 15px;
+  fill: #d6f5ff;
+}
+.own .node.first .label {
+  fill: #ffe6a8;
+}
+/* Named companies: a dot and a name. Only one on record has a colour. */
+.own .node.k-organisation:not(.you) .dot {
+  fill: #16324a;
+  stroke: #9fb9cc;
+  stroke-width: 1.5;
+}
+.own .node.k-organisation:not(.you) .label {
+  font-size: 12px;
+  font-weight: 540;
+  fill: #cfe0ec;
+}
+.own .node.k-organisation:not(.you):not(.possible) .dot {
+  fill: #ff5c6c;
+  stroke: #ffd3d7;
+}
+.own .node.k-organisation .label .tag {
+  font-size: 11.5px;
+  fill: #ff9aa5;
+}
+.own .pip circle {
+  stroke: #04121f;
+  stroke-width: 1.5;
+}
+.own .pip path {
+  fill: none;
+  stroke: #04121f;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.own .pip.good circle {
+  fill: #5fe39a;
+}
+.own .pip.bad circle,
+.own .pip.hit circle {
+  fill: #ff6b78;
+}
+.own .pip.linked circle {
+  fill: #c3d3df;
+}
+.own-small .node .label {
+  font-size: 12.5px;
+  stroke-width: 3px;
+}
+.own-small .node.you .label {
+  font-size: 13.5px;
+}
+.own-small .node .label .what {
+  font-size: 12px;
+}
+.own .node:is(:hover, :focus-visible, .hot, .selected) .glyph {
+  transform: scale(calc(var(--zk) * 1.06));
+}
+.own .node:focus-visible .dot {
+  stroke: #fff;
+}
+/* What is not on the path stays easy to read: this is a picture to explore, not a crowd to clear. */
+.own.has-selection .node:not(.on-path):not(.selected),
+.own.hovering .node:not(.hot) {
+  opacity: 0.6;
+}
+/* What follows when a part stops. */
+.own .node.stopped .dot {
+  fill: #6d1f2b;
+  stroke: #ff7a86;
+}
+.own .node.stopped .struck {
+  display: inline;
+}
+.own .node.stopped .label .name {
+  fill: #ffb3ba;
+}
+.own svg .link.stopped {
+  --c: #ff7a86;
+}
+.own svg .link.stopped .line {
+  stroke-dasharray: calc(2px * var(--zk)) calc(9px * var(--zk));
+  opacity: 0.9;
+  animation: none;
+}
+.own svg .link.felt {
+  --c: #ff9d5c;
+}
+.own svg .link.felt .line {
+  opacity: 1;
+}
+.own .node.felt .dot {
+  fill: #6b3312;
+  stroke: #ffab70;
+}
+.own .node.felt .pic {
+  color: #fff;
+}
+.own .node.you.felt .mark {
+  stroke: #ff9d5c;
+}
+.own-say {
+  position: absolute;
+  z-index: 5;
+  width: fit-content;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 10px 16px 11px;
+  border-radius: 14px;
+  border: 1px solid rgb(255 209 102 / 0.4);
+  background: rgb(8 22 36 / 0.88);
+  color: #e6f1f9;
+  font-size: 13.5px;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+}
+.own-say[hidden] {
+  display: none;
+}
+.own-say strong {
+  display: block;
+  font-size: 15px;
+  color: #ffe6a8;
+}
+.own-say .own-then {
+  margin-left: 5px;
+  color: #ffc79f;
+}
+.own-say small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: #a9c1d3;
+}
+@media (max-width: 899px) {
+  .own-say {
+    max-width: none;
+    margin: 0;
+    padding: 5px 10px 6px;
+    border-radius: 11px;
+    font-size: 12.5px;
+    line-height: 1.3;
+    text-align: left;
+  }
+  .own-say strong {
+    font-size: 13px;
+  }
+  .own-say :is(.own-then, .own-live) {
+    display: none;
+  }
+  .own-say small {
+    margin-top: 0;
+    font-size: 12px;
+  }
+  .own-legend:not([open]) summary {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+  .own-legend:not([open]) summary span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .own-legend[open] {
+    position: relative;
+    z-index: 7;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .own-ghost {
+    animation: own-breathe 1.8s ease-in-out calc(var(--i) * 160ms) infinite;
+  }
+  /* The marks in a part are set in place by their own transform, so the part fades in rather than growing. */
+  .own .node.entering .glyph > * {
+    animation: own-fade 420ms var(--ease) var(--delay, 0ms) backwards;
+  }
+  .own-plates.arrive > * {
+    animation: own-fade 500ms var(--ease) backwards;
+  }
+  .own .node.felt .dot,
+  .own .node.stopped .dot {
+    animation: own-hit 460ms var(--ease);
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+}
+@keyframes own-breathe {
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes own-hit {
+  40% {
+    transform: scale(1.18);
+  }
+}
+.lg.own-pip i {
+  background: #5fe39a;
+}
+.lg.own-pip:is(.bad, .hit) i {
+  background: #ff6b78;
 }
 @keyframes own-fade {
   from {

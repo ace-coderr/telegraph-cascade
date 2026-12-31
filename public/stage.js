@@ -7,6 +7,7 @@ import { svg, el, icon } from "./ui.js";
 import { geoLayout, ringLayout, situationLayout, arc, arcPoint, hash, WORLD, crowded } from "./layout.js";
 import { pathTo, conditional, regulator } from "./core.js";
 import { createMap } from "./map.js";
+import { ownFrame, ownNode, ownPath, ownPlates, ownWords } from "./own-map.js";
 import { placeFor } from "./places.js";
 
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -34,7 +35,9 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   const links = svg("g", { class: "links" });
   const leaders = svg("g", { class: "leaders", "aria-hidden": "true" });
   const nodes = svg("g", { class: "nodes" });
-  world.append(base, ring, leaders, links, nodes);
+  // Behind your own situation: a soft panel for each side of it.
+  const plates = svg("g", { class: "own-plates", "aria-hidden": "true" });
+  world.append(base, ring, plates, leaders, links, nodes);
   canvas.append(defs, world);
   const banner = el("div", "sim-banner", icon("bolt", 14), el("span", "", "Simulation"));
   banner.hidden = true;
@@ -43,7 +46,11 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   beyond.type = "button";
   beyond.hidden = true;
   beyond.onclick = () => fit(null, { all: true });
-  root.append(canvas, banner, beyond);
+  // What your own map says in words: what stops, what that does to you, and who feels it next.
+  const say = el("div", "own-say");
+  say.setAttribute("aria-live", "polite");
+  say.hidden = true;
+  root.append(canvas, banner, beyond, say);
   host.append(root);
 
   let graph = null,
@@ -52,6 +59,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     nodeEls = new Map(),
     linkEls = new Map(),
     selected = null,
+    // Your own situation: where each part goes, in screen pixels from you. Null on every other map.
+    own = null,
     view = { x: 0, y: 0, k: 1 },
     layers = { infrastructure: false, labels: true, money: false, flow: true, names: false, exposure: null };
 
@@ -66,10 +75,117 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     world.setAttribute("transform", `translate(${view.x.toFixed(2)} ${view.y.toFixed(2)}) scale(${view.k.toFixed(4)})`);
     root.style.setProperty("--zk", (1 / (view.k * unit)).toFixed(4));
     root.dataset.zoom = view.k > 2.2 ? "close" : view.k > 1.3 ? "mid" : "far";
+    if (own) seat();
     const [x0, y0] = [-view.x / view.k, -view.y / view.k];
     const { r, s, ox, oy } = viewBoxSize();
     if (!graph?.mine) map.draw([x0 - ox / s / view.k, y0 - oy / s / view.k, x0 + (r.width - ox) / s / view.k, y0 + (r.height - oy) / s / view.k], view.k * unit);
     declutter();
+  }
+  // Your own situation keeps its size on the screen, so its parts are placed again whenever the map moves beneath it.
+  const YOU = "me:you";
+  const here = () => pos.get(YOU).xy;
+  function seat() {
+    const [x, y] = here();
+    const q = 1 / (view.k * unit);
+    for (const [id, [dx, dy]] of own.at) {
+      if (id !== YOU) pos.set(id, { xy: [x + dx * q, y + dy * q], placed: true });
+      nodeEls.get(id)?.setAttribute("transform", `translate(${(x + dx * q).toFixed(2)} ${(y + dy * q).toFixed(2)})`);
+    }
+    plates.setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${q.toFixed(4)})`);
+    for (const [id, e] of linkEls) {
+      const d = linkPath(graph.links.find((l) => l.id === id));
+      if (d) for (const p of e.querySelectorAll("path")) p.setAttribute("d", d);
+    }
+  }
+  // The room kept under the picture for its words, on a computer.
+  const SAY = 112;
+  const frameNow = (g = graph) => {
+    const c = clear();
+    return ownFrame(g, c.w * unit, c.h * unit - (innerWidth < 900 ? 0 : SAY));
+  };
+  // How close the map is behind it: near enough to know the place, far enough to see the state around it.
+  const OWN_SCALE = { town: 2.4, area: 1.5, none: 1.05 };
+  function fitOwn(ms) {
+    const next = frameNow();
+    // The room has changed enough for other parts, or other sizes, to be shown.
+    if (next.sig !== own.sig) render(graph, { reveal: false, fitView: false });
+    else {
+      own = next;
+      plates.replaceChildren(...ownPlates(own));
+    }
+    const at = pos.get(YOU);
+    const c = clear();
+    const k = Math.min(6, OWN_SCALE[at.area ? "area" : at.placed ? "town" : "none"] * (own.small ? 0.62 : 1) / unit);
+    const lift = innerWidth < 900 ? 0 : SAY / 2;
+    placeSay();
+    animateView({ k, x: c.x + c.w / 2 + own.shift[0] / unit - at.xy[0] * k, y: c.y + c.h / 2 + (own.shift[1] - lift) / unit - at.xy[1] * k }, ms);
+  }
+  // The words sit under the picture on a computer, and beside the map's own button on a phone.
+  function placeSay() {
+    const inset = insets();
+    const phone = innerWidth < 900;
+    say.style.left = `${phone ? 58 : inset.left}px`;
+    say.style.right = `${inset.right}px`;
+    say.style.top = phone ? "10px" : "auto";
+    say.style.bottom = phone ? "auto" : `${inset.bottom}px`;
+  }
+  // Plays what follows when one part stops: it goes out, then you, then who relies on you.
+  let acts = [];
+  let toured = null;
+  function speak(id, rest = false) {
+    const w = own && ownWords(graph, id, { rest });
+    say.hidden = !w;
+    if (!w) return;
+    say.replaceChildren(
+      el("strong", "", w.title),
+      ...[w.text && el("span", "", w.text), w.then && el("span", "own-then", w.then), (w.note || w.live) && el("small", "", w.live && el("span", "own-live", `${w.live} `), w.note)].filter(Boolean),
+    );
+  }
+  function calm() {
+    acts.forEach(clearTimeout);
+    acts = [];
+    root.classList.remove("playing", "reached", "passed-on");
+    for (const e of [...nodeEls.values(), ...linkEls.values()]) e.classList.remove("stopped", "felt", "entering");
+  }
+  function play(id) {
+    calm();
+    const n = graph.nodes.find((x) => x.id === id);
+    speak(id);
+    if (!n?.cls || n.you) return;
+    const mark = (cls, ids) => ids.forEach((x) => (nodeEls.get(x) || linkEls.get(x))?.classList.add(cls));
+    const down = graph.links.filter((l) => l.from === YOU);
+    const wait = (ms, f) => (reduced() ? f() : acts.push(setTimeout(f, ms)));
+    root.classList.add("playing");
+    if (n.side === "needs") mark("stopped", [id, ...graph.links.filter((l) => l.from === id && l.to === YOU).map((l) => l.id)]);
+    wait(n.side === "needs" ? 650 : 0, () => {
+      root.classList.add("reached");
+      mark("felt", [YOU, ...down.map((l) => l.id)]);
+    });
+    wait(n.side === "needs" ? 1450 : 600, () => {
+      root.classList.add("passed-on");
+      mark("felt", down.map((l) => l.to));
+    });
+  }
+  // Once for each answer: what could stop you first is played by itself, then the map comes to rest and says to tap.
+  function tour() {
+    const first = graph.nodes.find((n) => n.first);
+    if (!first) return speak(null);
+    speak(first.id, true);
+    if (toured === graph.incidentId) return;
+    toured = graph.incidentId;
+    if (reduced()) return;
+    acts.push(
+      setTimeout(() => {
+        if (selected || !own) return;
+        play(first.id);
+        acts.push(
+          setTimeout(() => {
+            calm();
+            speak(first.id, true);
+          }, 5200),
+        );
+      }, 2200),
+    );
   }
   let tween = null;
   function animateView(to, ms = 650) {
@@ -105,7 +221,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   // fitted or named there.
   function room() {
     const inset = insets();
-    if (innerWidth < 900 && graph?.situation) inset.top = Math.max(inset.top, 58);
+    if (innerWidth < 900 && graph?.situation) inset.top = Math.max(inset.top, 84);
     if (innerWidth < 900 && layout === "geo" && [...pos.values()].some((p) => p.overseas)) inset.top = Math.max(inset.top, 104 + (banner.hidden ? 0 : 42));
     return inset;
   }
@@ -136,6 +252,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   }
   /** Fit the given node ids (or everything) into the part of the screen that panels leave uncovered. */
   function fit(ids, { pad = graph?.situation && innerWidth < 900 ? 14 : 36, ms = 650, maxK = 3, all = false, to = pos } = {}) {
+    if (own) return fitOwn(ms);
     const pick = ids?.length ? ids : [...pos.keys()].filter((id) => all || !pos.get(id).overseas || layout !== "geo");
     // With anyone overseas in the picture, show the whole world rather than cut a continent.
     if (all && layout === "geo" && pick.some((id) => to.get(id)?.overseas)) return animateView(worldView(), ms);
@@ -237,8 +354,6 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   // ---------- rendering ----------
   const order = (n) => (n.depth == null ? "x" : Math.min(4, n.depth));
   function radius(n) {
-    if (n.you || n.first) return 10;
-    if (n.cls) return 8.5;
     if (graph?.situation && n.depth !== 0) return 8;
     if (n.depth === 0) return 11;
     if (n.kind === "market") return 6;
@@ -253,9 +368,10 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     return Math.min(46, 9 + Math.sqrt(v) * 1.5);
   }
   const country = (n) => (pos.get(n.id)?.overseas && placeFor(n)?.country ? ` · ${placeFor(n).country}` : "");
+  // A long name is cut between words, so what is written is still found in the name that is read out.
   function label(n) {
     const t = svg("text", { class: "label", x: 0, y: 0, "text-anchor": "middle" });
-    const name = n.name.length > 30 ? n.name.slice(0, 28) + "…" : n.name;
+    const name = n.name.length > 30 ? n.name.slice(0, 29).replace(/\s+\S*$/, "") + "…" : n.name;
     // A second, smaller line above the name, where the map says why this one matters.
     if (n.tag) t.append(svg("tspan", { class: "tag", x: 0 }, `${n.tag} `), svg("tspan", { x: 0, dy: "1.25em" }, name + country(n)));
     else t.textContent = name + country(n);
@@ -269,6 +385,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     for (const line of label.children) line.setAttribute("x", x);
   }
   const widthOf = (label) => (label.firstElementChild ? Math.max(...[...label.children].map((t) => t.getComputedTextLength() || t.textContent.length * 7)) : label.getComputedTextLength() || label.textContent.length * 7);
+  // How a part of your own map looks now. It is drawn again when a reading arrives or the room changes.
+  const lookOf = (n) => (own ? `${own.sig}${n.room || ""}${JSON.stringify([n.reading, n.record, n.what])}` : "");
   function drawNode(n) {
     const g = svg("g", {
       class: `node k-${n.kind} s-${n.status} o-${order(n)}${n.depth === 0 ? " origin" : ""}${n.standing === "possible" ? " possible" : ""}${n.cls ? ` ${n.cls}` : ""}${n.first ? " first" : ""}`,
@@ -277,7 +395,13 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       "data-id": n.id,
       "aria-label": `${n.name}${country(n)}. ${n.kind}. ${n.depth === 0 ? "Origin" : n.standing === "possible" ? "Possible exposure" : regulator(n) ? "A report may be due" : n.depth != null ? `${n.depth} ${n.depth === 1 ? "step" : "steps"} from the hack` : "Infrastructure"}. ${n.status}.`,
     });
-    const glyph = svg("g", { class: "glyph" });
+    const glyph = own ? ownNode(n, own) : svg("g", { class: "glyph" });
+    if (!own) dress(glyph, n);
+    g.append(glyph);
+    listen(g, n);
+    return g;
+  }
+  function dress(glyph, n) {
     const r = radius(n);
     const halo = moneyHalo(n);
     if (halo) {
@@ -298,7 +422,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     const text = label(n);
     text.setAttribute("y", -(r + 9));
     glyph.append(text);
-    g.append(glyph);
+  }
+  function listen(g, n) {
     g.addEventListener("click", (e) => {
       e.stopPropagation();
       if (!moved) onSelect(n.id);
@@ -313,12 +438,12 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     g.addEventListener("pointerleave", () => hover(n.id, false));
     g.addEventListener("focus", () => hover(n.id, true));
     g.addEventListener("blur", () => hover(n.id, false));
-    return g;
   }
   function linkPath(l) {
     const a = pos.get(l.from)?.xy,
       b = pos.get(l.to)?.xy;
     if (!a || !b) return null;
+    if (own) return ownPath(a, b);
     return arc(a, b, hash(l.id), l.kind === "infrastructure" ? 0.08 : 0.2);
   }
   function headAt(l) {
@@ -327,8 +452,11 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   }
   // What lies between a node and where the map starts: the hack's origin, or you on your own situation.
   const chainTo = (id) => {
-    const own = graph.situation && graph.nodes.find((n) => n.id === id)?.chain;
-    return own ? own.map((x) => graph.links.find((l) => l.id === x)).filter(Boolean) : pathTo(graph, id) || [];
+    const n = graph.situation && graph.nodes.find((x) => x.id === id);
+    if (!n?.chain) return pathTo(graph, id) || [];
+    const chain = n.chain.map((x) => graph.links.find((l) => l.id === x)).filter(Boolean);
+    // What stops you is felt by who relies on you, so the path runs on to them.
+    return own && n.side === "needs" ? [...chain, ...graph.links.filter((l) => l.from === YOU)] : chain;
   };
   function drawLink(l, depthOf) {
     const d = linkPath(l);
@@ -385,6 +513,15 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     // On a schematic every modelled node shows: a hidden-exposure choice from the real map must not empty it.
     // Your own situation is always drawn on the map, whatever layout the incident maps are in.
     pos = g.situation ? situationLayout(g) : (schematic || layout !== "geo" ? ringLayout : geoLayout)(g, { showProviders: layers.infrastructure, exposure: schematic ? true : layers.exposure });
+    if (firstDraw || !g.situation) calm();
+    const was = own;
+    own = g.situation && pos.has(YOU) ? frameNow(g) : null;
+    if (own) for (const id of own.at.keys()) pos.has(id) || pos.set(id, { xy: [...here()], placed: true });
+    plates.replaceChildren(...(own ? ownPlates(own) : []));
+    if (firstDraw && own && reveal) plates.classList.remove("arrive"), void plates.getBoundingClientRect(), plates.classList.add("arrive");
+    root.classList.toggle("own", !!own);
+    root.classList.toggle("own-small", !!own?.small);
+    if (own ? !was || firstDraw : was) say.hidden = true;
     root.dataset.layout = g.situation ? "geo" : layout;
     base.classList.toggle("faded", !g.situation && !schematic && layout === "rings");
     const depthOf = (l) => Math.max(g.nodes.find((n) => n.id === l.from)?.depth ?? 0, g.nodes.find((n) => n.id === l.to)?.depth ?? 0);
@@ -396,14 +533,16 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       if (!pos.has(n.id)) continue;
       keepNodes.add(n.id);
       let e = prevNodes.get(n.id);
-      if (!e || redraw || e.dataset.status !== n.status || e.dataset.kind !== n.kind || e.dataset.standing !== (n.standing || "") || firstDraw) {
+      if (!e || redraw || e.dataset.status !== n.status || e.dataset.kind !== n.kind || e.dataset.standing !== (n.standing || "") || e.dataset.look !== lookOf(n) || firstDraw) {
         const fresh = drawNode(n);
+        fresh.dataset.look = lookOf(n);
         fresh.dataset.status = n.status;
         fresh.dataset.kind = n.kind;
         fresh.dataset.standing = n.standing || "";
         if (e) e.replaceWith(fresh);
         else incoming.push([n, fresh]);
-        if (e && !firstDraw && !redraw) fresh.classList.add("changed");
+        if (e && !firstDraw && !redraw && !own) fresh.classList.add("changed");
+        for (const c of ["stopped", "felt"]) if (e?.classList.contains(c)) fresh.classList.add(c);
         e = fresh;
       }
       const [x, y] = pos.get(n.id).xy;
@@ -415,10 +554,11 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       e.classList.toggle("area", !!area);
       const label = e.querySelector(".label");
       const self = n.id === "you" || n.you;
-      if (label && (area || self)) label.textContent = area && self ? `You: somewhere in ${STATE_NAMES[area]}` : n.name;
+      if (label && !own && (area || self)) label.textContent = area && self ? `You: somewhere in ${STATE_NAMES[area]}` : n.name;
       const said = e.getAttribute("aria-label").replace(NO_PLACE, "").replace(SOMEWHERE, "");
       // On your own situation a part is read out as the words written on it, then what it is and where.
-      if (n.aria) e.setAttribute("aria-label", `${label?.textContent || n.name}. ${n.aria}`);
+      const written = label?.textContent.trim() || n.name;
+      if (n.aria) e.setAttribute("aria-label", `${written}. ${own && !written.includes(n.name) ? `${n.name}. ` : ""}${n.aria}`);
       else e.setAttribute("aria-label", said + (area ? ` Somewhere in ${STATE_NAMES[area]}. No point is drawn.` : lost && n.kind !== "market" && n.kind !== "sector" ? NO_PLACE : ""));
       e.classList.toggle("overseas", !!pos.get(n.id).overseas);
       nodeEls.set(n.id, e);
@@ -443,7 +583,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         if (!firstDraw && !redraw) e.classList.add("entering");
       } else {
         for (const p of e.querySelectorAll("path:not(.arrowhead)")) p.setAttribute("d", linkPath(l));
-        e.querySelector(".arrowhead")?.setAttribute("transform", headAt(l));
+        if (!own) e.querySelector(".arrowhead")?.setAttribute("transform", headAt(l));
       }
       linkEls.set(l.id, e);
     }
@@ -466,14 +606,23 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         const d = Math.max(at(l.from), at(l.to));
         e.style.setProperty("--delay", `${Math.max(0, stepMs * d - 160)}ms`);
       }
-      ripple(g, stepMs);
+      if (!own) ripple(g, stepMs);
     }
     nodes.append(...[...nodeEls.values()].filter((e) => e.classList.contains("origin")));
     // Something picked or hovered on the map before is let go when it is not on this one, or all of this one would be dim.
-    if (selected && !nodeEls.has(selected)) select(null);
+    if (selected && !nodeEls.has(onScreen(selected))) select(null);
+    if (own) seat();
     if (firstDraw) root.classList.remove("hovering");
     if (selected) select(selected, { silent: true });
     if (fitView) fit(null, { ms: firstDraw ? 900 : 500 });
+    if (own && firstDraw) tour();
+    else if (own && !acts.length) speak(selected || g.nodes.find((n) => n.first)?.id, !selected);
+  }
+  // A company with no room of its own on a phone is shown by what it is named for.
+  function onScreen(id) {
+    let x = id;
+    while (own && x && !nodeEls.has(x)) x = graph.nodes.find((n) => n.id === x)?.under;
+    return x || id;
   }
   function drawLeaders() {
     leaders.replaceChildren(
@@ -506,6 +655,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     declutterTimer = setTimeout(() => {
       if (!graph) return;
       pointBeyond();
+      // Your own map has a place for every name.
+      if (own) return;
       const { s, ox, oy } = viewBoxSize();
       const byId = new Map(graph.nodes.map((n) => [n.id, n]));
       const prio = (n, e) =>
@@ -716,11 +867,14 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     fit([...target].filter(([, v]) => next === "rings" || !v.overseas).map(([id]) => id), { ms: 850, to: target });
   }
   function select(id, { silent = false, focus = true } = {}) {
+    const before = selected;
     selected = id;
     for (const e of nodes.querySelectorAll(".selected,.on-path")) e.classList.remove("selected", "on-path");
     for (const e of links.querySelectorAll(".on-path")) e.classList.remove("on-path");
     root.classList.toggle("has-selection", !!id);
+    if (own && !id) calm(), speak(graph.nodes.find((n) => n.first)?.id, true);
     if (!id || !graph) return;
+    if (own) id = onScreen(id);
     nodeEls.get(id)?.classList.add("selected");
     const chain = chainTo(id);
     const ids = new Set([id]);
@@ -730,6 +884,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       ids.add(l.to);
     }
     for (const n of ids) nodeEls.get(n)?.classList.add("on-path");
+    // Pressed again it plays again. A redraw of the same choice leaves it as it is.
+    if (own && !silent && (focus || before !== selected)) play(id), selected !== id && speak(selected);
     if (focus && !silent) fit([...ids], { maxK: 2.4, pad: 90 });
     declutter();
   }

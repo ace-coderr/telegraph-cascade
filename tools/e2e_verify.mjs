@@ -1654,7 +1654,8 @@ try {
       await node("me:need:power").waitFor({ state: "attached" });
       await page.waitForTimeout(900);
       const all = await drawn();
-      for (const id of ["me:you", "me:need:payments", "me:need:power", "me:serve:customers", "me:org:NAB", "me:org:CBA"]) assert.ok(all.includes(id), `${where}: ${id} is drawn: ${all}`);
+      // A phone has no room for company names: each is folded into what it is named for, which carries its mark.
+      for (const id of ["me:you", "me:need:payments", "me:need:power", "me:serve:customers", ...(mobile ? [] : ["me:org:NAB", "me:org:CBA"])]) assert.ok(all.includes(id), `${where}: ${id} is drawn: ${all}`);
       // Fitted: you are on the map, clear of the panel, and your name is shown.
       const at = await node("me:you").locator(".dot").boundingBox();
       const panel = await page.locator(".panel.right").boundingBox();
@@ -1663,7 +1664,17 @@ try {
       assert.equal(await node("me:you").evaluate((e) => e.classList.contains("label-off")), false);
       // What could stop you first stands out, and nothing suggested looks confirmed.
       assert.equal(await page.locator(".stage .node.first:not(.leaving)").count(), 1);
-      assert.match(await page.locator(".stage .node.first:not(.leaving)").textContent(), /Could stop you first/);
+      if (mobile) assert.ok(!all.some((id) => id.startsWith("me:org:")) && (await node("me:need:payments").locator(".pip.hit").count()) === 1, where);
+      assert.match(await page.locator(".own-say").innerText(), /Could stop you first: [\s\S]*Suggested by AI, not checked/);
+      // What you rely on is to your left and who relies on you to your right, all clear of the panel and the words.
+      const spots = await page.locator(".stage .node:not(.leaving)").evaluateAll((xs) => xs.map((x) => ({ id: x.dataset.id, b: x.querySelector(".label").getBoundingClientRect(), d: x.querySelector(".dot").getBoundingClientRect() })));
+      const words = await page.locator(".own-say").boundingBox();
+      for (const s of spots) {
+        if (s.id.startsWith("me:need:")) assert.ok(s.d.right < at.x, `${where}: ${s.id} is to your left`);
+        if (s.id.startsWith("me:serve:")) assert.ok(s.d.left > at.x + at.width, `${where}: ${s.id} is to your right`);
+        assert.ok(s.b.left >= 0 && s.b.right <= w && (mobile ? s.b.bottom <= panel.y + 2 : s.b.left >= panel.x + panel.width), `${where}: ${s.id} is in view`);
+        assert.ok(mobile ? s.d.top >= words.y + words.height - 2 : s.b.bottom <= words.y + 2, `${where}: ${s.id} is clear of the words`);
+      }
       assert.ok((await page.locator(".stage .link.ai:not(.leaving)").count()) > 0);
       assert.notEqual(await page.locator(".stage .link.ai:not(.leaving) .line").first().evaluate((e) => getComputedStyle(e).strokeDasharray), "none", `${where}: a suggestion is dashed`);
       assert.equal(await page.locator(".stage .link.ai .line[pathLength]").count(), 0);
@@ -1681,11 +1692,18 @@ try {
       await node("me:need:power").dispatchEvent("click");
       assert.deepEqual(await marked(), ["me:need:power"]);
       assert.ok(await page.locator('#right [data-map="me:need:power"][aria-current]').isVisible(), `${where}: its line is opened`);
-      await node("me:org:CBA").focus();
+      // It plays what follows: this stops, you feel it, and then who relies on you.
+      assert.ok(await node("me:need:power").evaluate((e) => e.classList.contains("stopped")), where);
+      assert.ok(await node("me:you").evaluate((e) => e.classList.contains("felt")), where);
+      assert.ok(await node("me:serve:customers").evaluate((e) => e.classList.contains("felt")), where);
+      assert.match(await page.locator(".own-say").innerText(), /^If .+ stopped/);
+      const next = mobile ? "me:need:payments" : "me:org:CBA";
+      await node(next).focus();
       await page.keyboard.press("Enter");
-      assert.deepEqual(await marked(), ["me:org:CBA"]);
+      assert.deepEqual(await marked(), [next]);
       await page.keyboard.press("Escape");
       assert.deepEqual(await marked(), []);
+      assert.equal(await page.locator(".stage .node:is(.stopped, .felt)").count(), 0, `${where}: the map is at rest again`);
       await page.locator(".short").getByRole("button", { name: /show on the map$/ }).click();
       assert.equal(await page.locator(".stage .node.selected").count(), 1, `${where}: the line lights up the map`);
       assert.ok(await page.locator(".stage .node.first.selected").count());

@@ -9,8 +9,8 @@ import { loadCascades, targets } from "../api/_lib/detonate.js";
 import { townIn } from "../api/_lib/conditions.js";
 import { townPlace } from "../api/_lib/grid.js";
 import { inShort } from "../public/next.js";
-import { onLand } from "../public/land.js";
 import { project, situationLayout } from "../public/layout.js";
+import { ownFrame, ownWords } from "../public/own-map.js";
 import { TOWNS, notRunMap, orgId, placeFromWords, situationGraph, typedGraph, waitingGraph } from "../public/situation-map.js";
 
 const maps = new Map(readdirSync("public/data/cascades").filter((f) => f.startsWith("au-")).map((f) => [f.slice(0, -5), JSON.parse(readFileSync(`public/data/cascades/${f}`, "utf8"))]));
@@ -56,17 +56,15 @@ test("no place: you are said to be in no known place", () => {
   assert.equal(situationLayout(g).get("me:you").placed, false);
 });
 
-test("a named organisation is at a real place only when our records have one", () => {
+test("only you are at a place; a head office is told in words, and only when our records have one", () => {
   const g = map();
-  const pos = situationLayout(g);
+  assert.deepEqual([...situationLayout(g).keys()], ["me:you"]);
   const bank = org(g, "National Australia Bank");
   assert.ok(bank.place.lat < 0);
   assert.match(bank.aria, /Head office in /);
-  assert.equal(pos.get(bank.id).placed, true);
   const unknown = org(g, "TasNetworks");
   assert.equal(unknown.place, null);
-  assert.match(unknown.aria, /Location not known/);
-  assert.equal(pos.get(unknown.id).placed, false, "drawn in the existing location-not-known style");
+  assert.match(unknown.aria, /head office is not on record/);
 });
 
 test("a recorded incident is shown with the map's own standing, and possible never becomes confirmed", () => {
@@ -122,25 +120,60 @@ test("a saved answer draws the same map", () => {
   assert.deepEqual(situationGraph({ ...r, reusedAt: "2026-12-29T03:04:05.000Z" }, { maps }), situationGraph(r, { maps }));
 });
 
-test("nothing is put in the sea or abroad, and each side of you keeps to its side", () => {
-  const places = [...Object.entries(TOWNS).map(([town, [state]]) => ({ state, town })), ...["NSW", "VIC", "QLD", "WA", "SA", "TAS", "ACT", "NT"].map((state) => ({ state, town: null })), { state: null, town: null }];
-  for (const where of places) {
-    const g = map(answer(where));
-    const pos = situationLayout(g);
-    assert.equal(pos.size, g.nodes.length);
-    for (const n of g.nodes.filter((x) => !x.you && !x.place)) {
-      const [x, y] = pos.get(n.id).xy;
-      assert.ok(onLand([x, y]), `${where.town || where.state}: ${n.id} is in the sea`);
-      assert.ok(x <= project(154, -10)[0] && y >= project(154, -10)[1], `${where.town || where.state}: ${n.id} is outside Australia`);
-    }
-    const at = (id) => pos.get(id).xy;
-    const needs = g.nodes.filter((n) => n.id.startsWith("me:need:")).map((n) => at(n.id));
-    const serves = g.nodes.filter((n) => n.id.startsWith("me:serve:")).map((n) => at(n.id));
-    // One straight line through you has all of one on one side and all of the other on the other.
-    const you = at("me:you");
-    const split = Array.from({ length: 360 }, (_, a) => [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)]).some(([dx, dy]) => needs.every((p) => (p[0] - you[0]) * dx + (p[1] - you[1]) * dy < 0) && serves.every((p) => (p[0] - you[0]) * dx + (p[1] - you[1]) * dy > 0));
-    assert.ok(split, `${where.town || where.state || "no place"}: what you rely on and who relies on you are apart`);
-  }
+test("what you rely on is on your left, who relies on you on your right, and it all fits with nothing on top of another", () => {
+  const kinds = ["supplies", "power", "water", "fuel", "transport", "payments", "connection", "software", "people", "equipment", "rules", "weather"];
+  const down = ["customers", "resellers", "community"];
+  // A small phone, a phone, a laptop and a computer: the room left beside the panel.
+  for (const [w, h] of [[332, 170], [362, 232], [740, 500], [908, 720]])
+    for (const count of [1, 2, 5, 9])
+      for (const serving of [0, 1, 3]) {
+        const made = { needs: kinds.slice(0, count).map((k) => need(k, `my ${k}`, k === "payments" ? ["National Australia Bank"] : [])), serves: down.slice(0, serving).map((k) => need(k, `my ${k}`)) };
+        const g = map(answer({ first: made, second: made }));
+        const f = ownFrame(g, w, h);
+        const where = `${w}x${h}, ${count} and ${serving}`;
+        assert.deepEqual(f.at.get("me:you"), [0, 0], where);
+        const parts = g.nodes.filter((n) => n.cls && !n.you && f.at.has(n.id));
+        assert.equal(parts.length, serving + (f.small ? Math.min(6, count) : count), where);
+        assert.ok(f.at.has(g.nodes.find((n) => n.first).id), `${where}: what could stop you first is always shown`);
+        for (const n of parts) assert.ok(n.side === "needs" ? f.at.get(n.id)[0] < -f.r * 2 : f.at.get(n.id)[0] > f.r * 2, `${where}: ${n.id} is on its side`);
+        const spots = [...f.at.values()];
+        for (const [i, p] of spots.entries()) for (const q of spots.slice(i + 1)) assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) >= f.r * 2, `${where}: two parts are ${Math.hypot(p[0] - q[0], p[1] - q[1])} apart`);
+        const [dx, dy] = f.shift;
+        for (const p of f.plates) assert.ok(p.x + dx >= -w / 2 - 1 && p.x + p.w + dx <= w / 2 + 1 && p.y + dy >= -h / 2 - 1 && p.y + p.h + dy <= h / 2 + 1, `${where}: the ${p.cls} panel fits`);
+      }
+});
+
+test("a phone folds a named company into what it is named for, and marks one that is on record", () => {
+  const g = map();
+  const small = ownFrame(g, 362, 232);
+  assert.ok(![...small.at.keys()].some((id) => id.startsWith("me:org:")));
+  assert.ok([...ownFrame(g, 908, 720).at.keys()].some((id) => id.startsWith("me:org:")));
+  assert.equal(node(g, "me:need:payments").record, "hit");
+  assert.equal(node(g, "me:need:power").record, undefined, "nothing is on record for TasNetworks");
+});
+
+test("a mark is only shown for what was read: no reading is not a good one", () => {
+  const power = (r) => node(map(answer(r)), "me:need:power").reading;
+  const grid = (supplyLost, states = ["TAS"]) => ({ grid: { regions: [{ states, supplyLost, events: [] }], notCovered: [] } });
+  assert.equal(power({}), null);
+  assert.equal(power(grid(false, ["VIC"])), null, "another state's reading is not yours");
+  assert.equal(power(grid(null)), null);
+  assert.deepEqual(power(grid(false)), { bad: false, text: "No grid outage reported" });
+  assert.deepEqual(power(grid(true)), { bad: true, text: "Grid outage reported" });
+  const you = (now) => node(map(answer(), { now }), "me:you").reading;
+  assert.equal(you(null), null);
+  assert.equal(you({ storm: null }), null);
+  assert.equal(you({ named: true, city: "Hobart", storm: { level: "SEVERE" } }).bad, true);
+  assert.equal(you({ named: false, city: "Perth", storm: { level: "LOW" } }).text, "Perth: low storm risk");
+});
+
+test("the words on the map say what follows, and that AI suggested it", () => {
+  const g = map();
+  const first = g.nodes.find((n) => n.first);
+  assert.match(ownWords(g, first.id, { rest: true }).title, /^Could stop you first: /);
+  const power = ownWords(g, "me:need:power");
+  assert.deepEqual([power.title, power.text, power.then, power.note], ["If power for the fridges stopped", "Work stops.", "Then customers: work stops.", "Suggested by AI, not checked."]);
+  assert.equal(ownWords(g, "me:need:nothing"), null);
 });
 
 test("while the answer is on its way the town or state in the words is shown, read as the server reads it", () => {
