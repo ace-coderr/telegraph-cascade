@@ -34,7 +34,7 @@ export function ownFrame(graph, w, h) {
 
   if (small) {
     const wide = Math.min(w, 560);
-    head = 17;
+    head = 30;
     const space = h - head;
     const most = Math.max(1, Math.floor(space / 47));
     const cols = Math.max(1, Math.ceil(needs.length / most));
@@ -60,7 +60,7 @@ export function ownFrame(graph, w, h) {
     if (list) names(-step - 26, -1, space, 13);
     if (list) names(step + 26, 1, space, 13);
   } else {
-    head = 34;
+    head = 40;
     const space = h - head;
     const pitch = Math.min(106, space / Math.max(1, needs.length, serves.length));
     // Two lines of words and the mark above the first one need this much; with less, the names alone are shown.
@@ -100,7 +100,7 @@ export function ownFrame(graph, w, h) {
     const xs = p.map((q) => q[0]);
     const ys = p.map((q) => q[1]);
     const top = Math.min(...ys) - r - (small ? 5 : 12) - (small ? 18 : 24);
-    const foot = Math.max(...ys) + r + (two ? 40 : 21);
+    const foot = Math.max(...ys) + r + (two ? 40 : small ? 20 : 25);
     plates.push({ x: Math.min(...xs) - wide, y: top, w: Math.max(...xs) - Math.min(...xs) + wide * 2, h: foot - top, title, cls });
   };
   const typed = graph.links.some((l) => l.typed);

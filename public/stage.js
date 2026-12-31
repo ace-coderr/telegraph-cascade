@@ -145,7 +145,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     acts.forEach(clearTimeout);
     acts = [];
     root.classList.remove("playing", "reached", "passed-on");
-    for (const e of [...nodeEls.values(), ...linkEls.values()]) e.classList.remove("stopped", "felt");
+    for (const e of [...nodeEls.values(), ...linkEls.values()]) e.classList.remove("stopped", "felt", "entering");
   }
   function play(id) {
     calm();
@@ -221,7 +221,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   // fitted or named there.
   function room() {
     const inset = insets();
-    if (innerWidth < 900 && graph?.situation) inset.top = Math.max(inset.top, 78);
+    if (innerWidth < 900 && graph?.situation) inset.top = Math.max(inset.top, 84);
     if (innerWidth < 900 && layout === "geo" && [...pos.values()].some((p) => p.overseas)) inset.top = Math.max(inset.top, 104 + (banner.hidden ? 0 : 42));
     return inset;
   }
@@ -354,8 +354,6 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   // ---------- rendering ----------
   const order = (n) => (n.depth == null ? "x" : Math.min(4, n.depth));
   function radius(n) {
-    if (n.you || n.first) return 10;
-    if (n.cls) return 8.5;
     if (graph?.situation && n.depth !== 0) return 8;
     if (n.depth === 0) return 11;
     if (n.kind === "market") return 6;
