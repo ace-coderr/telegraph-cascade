@@ -398,6 +398,7 @@ function ownLegend(g) {
   const lines = [...new Set(g.links.map((l) => (l.ai ? "ai" : l.typed ? "typed" : l.standing === "possible" ? "possible" : "record")))];
   const box = details(
     "Key",
+    div("lg-grid", has((n) => n.reading && !n.reading.bad) ? item("own-pip good", "Tick: checked now, nothing reported") : null, has((n) => n.reading?.bad) ? item("own-pip bad", "Red mark: a warning or an outage reported now") : null, has((n) => n.record) ? item("own-pip hit", "Mark on the left: a company named for it is on a recorded incident") : null),
     div("lg-grid", has((n) => n.you) ? item("own-you", "You") : null, has((n) => n.cls === "thing") ? item("shape-sector own-thing", "Something you rely on") : null, has((n) => n.cls === "thing serve") ? item("shape-sector own-serve", "Who relies on you") : null, has((n) => n.kind === "organisation" && n.depth !== 0) ? item("own-org", "Organisation named") : null, has((n) => n.depth === 0) ? item("o-0", "Where a recorded incident began") : null, has((n) => n.first) ? item("own-first", "Gold ring: what could stop you first") : null),
     div(
       "lg-grid",
@@ -406,8 +407,7 @@ function ownLegend(g) {
       lines.includes("record") ? item("own-line record", "Bright line from an incident: our records say it reached them.") : null,
       lines.includes("possible") ? item("own-line possible", "Faint dots from an incident: linked to it, and no source says it reached them.") : null,
     ),
-    has((n) => !n.you && n.kind === "organisation" && !n.place) ? div("lg-grid", item("unplaced", "Location not known, drawn near what it is named for")) : null,
-    el("small", "muted", "Only you, and organisations whose head office is on record, are at real places. Everything else is placed where it can be read. A head office is not where an effect would be felt. Nobody is counted as affected."),
+    el("small", "muted", "Only you are at a real place on the map. Everything else is drawn around you so it can be read. Press a part to see what follows if it stopped. Nobody is counted as affected."),
   );
   box.className = "legend own-legend";
   box.querySelector("summary").replaceChildren(icon("info", 14), span("", "What the marks mean"));
@@ -495,8 +495,8 @@ function ownMap() {
   if (!a.ripple && f.route && f.route.incidentId === state.cascade?.incidentId) return withYou(state.cascade, f.route);
   const r = a.result;
   // While it is being asked, and if no answer comes, the place your words name is shown rather than an empty map.
-  if ((a.busy && r?.about !== a.text.trim()) || (!r && a.error && a.asked)) return waitingGraph(a.busy ? a.text.trim() : a.asked);
-  if (r) return situationGraph(r, { maps: recordMaps(r) });
+  if ((a.busy && r?.about !== a.text.trim()) || (!r && a.error && a.asked)) return waitingGraph(a.busy ? a.text.trim() : a.asked, { asking: !!a.busy });
+  if (r) return situationGraph(r, { maps: recordMaps(r), now: nearRead.get(nearKey(r)) || null });
   if (f.result && !f.route) return typedGraph(f.input);
   return BLANK;
 }
@@ -556,8 +556,9 @@ function paint({ fit = true, reveal = true, redraw = false } = {}) {
     stage.setRegions(regionsFor(g));
     stage.setRegions(simulating() ? g.regions || [] : [], "simulated");
     // Where only a state is known, the state itself is marked, before any route is picked too.
-    const said = state.route === "footprint" ? (state.footprint.route?.place || state.footprint.about.result?.place) : null;
-    const areas = [said, ...g.nodes.filter((n) => n.depth !== 0).map((n) => n.place)].map((p) => (p && p.lat == null ? p.area : null));
+    let said = state.route === "footprint" ? (state.footprint.route?.place || state.footprint.about.result?.place) : null;
+    if (g.situation) said ||= g.nodes.find((n) => n.you)?.place;
+    const areas = [g.situation && said?.region ? { area: said.region } : said, ...g.nodes.filter((n) => n.depth !== 0).map((n) => n.place)].map((p) => (p && p.lat == null ? p.area : null));
     stage.setRegions(areas.filter(Boolean), "yours");
     applyDim(g);
     if (state.selected && g.nodes.some((n) => n.id === state.selected)) stage.select(state.selected, { focus: false });
@@ -2254,6 +2255,10 @@ function aboutBrief() {
 /** Everything the person wrote: their words and their answers to the follow-up questions. */
 const ownWords = (r) => [r.about, ...(r.answers || []).map((x) => x.a)].join(". ");
 const nearbyNow = new Map();
+// The same reading once it is here, for the map, which is drawn again when it comes.
+const nearRead = new Map();
+const footprintAnswer = () => state.footprint.about.result;
+const nearKey = (r) => `${r.states[0]} ${r.town || ""}${r.reusedAt && isExample({ text: r.about, answers: r.answers, domain: r.domain }) ? " kept" : ""}`;
 // The short answer at the top and the section below share one reading, so it is asked for once.
 function readNear(r) {
   const state = r.states[0];
@@ -2261,9 +2266,13 @@ function readNear(r) {
   const town = r.town || "";
   // A saved example answer costs nothing, so only what is already saved is read beside it.
   const kept = r.reusedAt && isExample({ text: r.about, answers: r.answers, domain: r.domain });
-  const key = `${state} ${town}${kept ? " kept" : ""}`;
+  const key = nearKey(r);
   if (!nearbyNow.has(key))
-    nearbyNow.set(key, request(`/api/situation?near=${state}&place=${encodeURIComponent(town)}${kept ? "&kept=1" : ""}`, null, 30000).then((d) => d.now).catch(() => {
+    nearbyNow.set(key, request(`/api/situation?near=${state}&place=${encodeURIComponent(town)}${kept ? "&kept=1" : ""}`, null, 30000).then((d) => {
+      nearRead.set(key, d.now || null);
+      if (d.now?.storm && onOwnMap() && footprintAnswer() === r) paint({ fit: false, reveal: false });
+      return d.now;
+    }).catch(() => {
       nearbyNow.delete(key);
       return null;
     }));
