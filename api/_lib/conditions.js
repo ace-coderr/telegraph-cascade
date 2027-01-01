@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// How a power grid region stands now: its wholesale price (#6895) and the storm risk in its capital (#7066). Shown beside
+// How a power grid region stands now: its wholesale price (#6895) and the storm risk in its capital (#7066, with #7692 as a second reading near a person). Shown beside
 // a simulated loss of supply and never used to decide who is exposed: neither says that supply will fail.
 // The simulation itself is free. These two are paid for, so each answer is kept in private storage and shared by every
 // server until it is old, with the time it was read. When today's paid calls are used up they are left out, and the
 // result says so. A storm forecast only looks ahead, so it never goes into a saved map or Replay.
 import { ask } from "./telegraph.js";
-import { MINERS, readGridPrice, readStorm } from "./capabilities.js";
+import { MINERS, readGridPrice, readSecondStorm, readStorm } from "./capabilities.js";
 import { GRID_NAMES, GRID_REGIONS, capitalOf } from "./grid.js";
 import { readState, updateShared } from "./blob.js";
 import { COST, WRITES, withBudget } from "./budget.js";
@@ -13,7 +13,7 @@ import { COST, WRITES, withBudget } from "./budget.js";
 const HOURS = 48;
 const HOUR = 3_600_000;
 // How long an answer is used before it is asked for again, and how old it may be when it cannot be asked for.
-const FRESH = { price: HOUR, storm: 3 * HOUR };
+const FRESH = { price: HOUR, storm: 3 * HOUR, second: 3 * HOUR };
 const OLDEST = 6 * HOUR;
 // A failed answer is remembered this long, so pressing again does not pay for the same failure.
 const RETRY = 10 * 60_000;
@@ -37,10 +37,12 @@ async function keep(region, found, failed, env) {
 export const forget = () => memory.clear();
 
 // Only what a place has: every place has a storm risk, and those on the national grid also have a wholesale price.
-function questions({ city, state, region }) {
+function questions({ city, state, region }, withSecond) {
   return {
     ...(region && { price: [MINERS.gridPrice, { node_or_zone: region }, `What is the wholesale electricity price in ${GRID_NAMES[region]} now?`, (data) => readGridPrice(data, region)] }),
     storm: [MINERS.storm, { location: `${city}, ${state}`, window_hours: HOURS }, `What is the storm risk in ${city} over the next ${HOURS} hours?`, readStorm],
+    // The state is written out: short forms such as "SA" and "WA" also name places outside Australia.
+    ...(withSecond && { second: [MINERS.stormSecond, { location: `${city}, ${STATE_NAMES[state]}`, window_hours: HOURS }, `What is the storm risk in ${city} over the next ${HOURS} hours?`, readSecondStorm] }),
   };
 }
 
@@ -48,14 +50,14 @@ function questions({ city, state, region }) {
 const reading = new Map();
 function look(place, key, env, options, now) {
   // A look that may not pay is never handed to someone whose look may.
-  const share = options.keptOnly ? `${key}|kept` : key;
+  const share = [key, options.keptOnly && "kept", options.second && "second"].filter(Boolean).join("|");
   if (!reading.has(share)) reading.set(share, read(place, key, env, options, now).finally(() => reading.delete(share)));
   return reading.get(share);
 }
 
 /** Both answers for one place, kept or asked for. `key` names the file they are kept in. */
 async function read(place, key, env, options, now) {
-  const asks = questions(place);
+  const asks = questions(place, options.second);
   const saved = await load(key, env);
   const age = (k) => now - Date.parse(saved[k]?.readAt || 0);
   const failedLately = (k) => now - Date.parse(saved.failed?.[k] || 0) < RETRY;
@@ -76,7 +78,7 @@ async function read(place, key, env, options, now) {
         else failed[k] = new Date(now).toISOString();
       }));
     // Inside a request that has already set money aside for this, no second run is counted.
-    const done = await (options.within ? askThem().then(() => ({ ran: true })) : withBudget(COST.conditions, askThem, env, { ...options, writes: WRITES.conditions }))
+    const done = await (options.within ? askThem().then(() => ({ ran: true })) : withBudget(options.second ? COST.nearby : COST.conditions, askThem, env, { ...options, writes: WRITES.conditions }))
       .catch(() => ({ ran: false, message: "The check could not be made." }));
     if (!done.ran) limited = done.message;
     await keep(key, found, failed, env);
@@ -87,7 +89,7 @@ async function read(place, key, env, options, now) {
     if (saved[k].call) calls.push({ ...saved[k].call, cached: true });
     return { ...saved[k].value, readAt: saved[k].readAt };
   };
-  return { price: shown("price"), storm: shown("storm"), calls, limited };
+  return { price: shown("price"), storm: shown("storm"), second: shown("second"), calls, limited };
 }
 
 /** Adds `now` to a simulated grid loss. Never throws and never holds the simulation back. */
@@ -107,6 +109,8 @@ export async function addConditions(graph, env = process.env, options = {}, now 
   }
   return graph;
 }
+
+const STATE_NAMES = { NSW: "New South Wales", VIC: "Victoria", QLD: "Queensland", WA: "Western Australia", SA: "South Australia", TAS: "Tasmania", ACT: "Australian Capital Territory", NT: "Northern Territory" };
 
 // The places a person can be shown the risk for: a town they named, or else their state's capital. The list is fixed, so
 // the number of paid calls is too.
@@ -143,6 +147,6 @@ export async function nearby(state, town = "", env = process.env, options = {}, 
   const region = GRID_REGIONS[state] || null;
   // A capital shares the answers kept for its grid region, so a simulation and a visitor do not both pay.
   const key = region && capitalOf(region).city === city ? region : `${state}-${city.replace(/\W+/g, "-")}`;
-  const { price, storm, calls, limited } = await look({ city, state, region }, key, env, options, now);
-  return { state, city, named: !!named, region: region && GRID_NAMES[region], hours: HOURS, price, storm, limited: !!limited && !price && !storm, ...(options.keptOnly && !storm ? { unasked: true } : {}), calls };
+  const { price, storm, second, calls, limited } = await look({ city, state, region }, key, env, { ...options, second: true }, now);
+  return { state, city, named: !!named, region: region && GRID_NAMES[region], hours: HOURS, price, storm, second, limited: !!limited && !price && !storm, ...(options.keptOnly && !storm ? { unasked: true } : {}), calls };
 }
