@@ -14,6 +14,7 @@ import { whatNext, providerComparison } from "./insight.js";
 import { find, examples } from "./find.js";
 import { inShort, nearShort, nextSteps, tell, follow, watchWords, capitalNote } from "./next.js";
 import { setTransport, service, aService, viaTelegraph, plainNote } from "./words.js";
+import { watchButton, watchItem } from "./watch.js";
 import { ripplePanel, newRipple } from "./ripple-panel.js";
 import { rippleMap, aiName, traceLinks } from "./ripples.js";
 import { situationGraph, waitingGraph, typedGraph, orgId, notRunMap } from "./situation-map.js";
@@ -181,7 +182,9 @@ function buildRail() {
   const mineItem = item("footprint");
   mineItem.classList.add("rail-mine");
   const steps = div("rail-steps", span("rail-mark"), ...STEPS.map((s) => item(s.route)), mineItem);
-  const tools = div("rail-tools", search, ...TOOLS.map(item), div("rail-gap"), theme, net);
+  // From the menu the keyboard goes back to "More", since the menu closes.
+  const video = watchItem(() => (setMenu(false), menu));
+  const tools = div("rail-tools", search, ...TOOLS.map(item), video, div("rail-gap"), theme, net);
   const tip = span("rail-tip");
   tip.setAttribute("aria-hidden", "true");
   $("#rail").replaceChildren(pin, home, steps, tools, menu, tip);
@@ -698,7 +701,7 @@ const clock = (at) => new Date(at).toLocaleTimeString("en-AU", { hour: "2-digit"
 const updated = (at) => `Map updated ${date(at)}, ${clock(at)}`;
 const FIRST_HACKS = 3;
 function hacksHead(down) {
-  const h = head("Which hack do you want to follow?", "Cascade shows who else gets hurt when one Australian company is hacked or knocked offline. Pick one to start.", down);
+  const h = head("Which hack do you want to follow?", "Cascade shows who else gets hurt when one Australian company is hacked or knocked offline. Pick one to start.", div("hacks-start", watchButton(), down));
   h.classList.add("hacks-lead");
   return h;
 }
