@@ -497,6 +497,19 @@ button.company:hover {
     border-radius: 99px;
     background: color-mix(in srgb, var(--ink) 45%, transparent);
   }
+  /* All the way down: the handle, made easier to catch, and the menu. What is behind them is out of sight and out of
+     reach, until it is dragged or raised. */
+  .sheet[data-snap="low"] .sheet-grip {
+    width: 120px;
+    height: 44px;
+  }
+  .sheet[data-snap="low"]:not(.dragging) .sheet-body > :not(.sheet-head) {
+    visibility: hidden;
+    opacity: 0;
+    transition:
+      opacity var(--t-med),
+      visibility 0s var(--t-med);
+  }
   .scroll {
     padding: 4px 18px 14px;
   }
