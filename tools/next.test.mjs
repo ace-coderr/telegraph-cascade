@@ -22,9 +22,20 @@ globalThis.fetch = async (u) => {
   const q = new URL(String(u));
   if (/power-price|storm-alert/.test(q.pathname)) asked.push(q.searchParams.get("node_or_zone") || q.searchParams.get("location"));
   if (q.pathname === "/api/power-price") return reply(price && { node_or_zone: q.searchParams.get("node_or_zone"), interval_start: "2026-12-28T12:00:00Z", original_price: price, source_url: "https://nemweb.com.au/x" });
+  if (q.pathname === "/v1/storm/alert") return (second.push(q.searchParams.get("location")), reply({ answer: "x", location: "x", risk_level: "moderate", peak_gust_kmh: 62.1, window: "a to b" }));
   if (q.pathname === "/api/storm-alert") return reply(storm && { answer: "x", location: "x", risk_level: storm, peak_gust_kmh: 91.6, window: "a to b" });
   throw Error("offline");
 };
+
+const second = [];
+test("a second forecast is read beside the first, asked with the state written out", async () => {
+  forget();
+  second.length = 0;
+  const now = await nearby("SA", "a stand", {});
+  assert.deepEqual(second, ["Adelaide, South Australia"]);
+  assert.equal(now.second.level, "MODERATE");
+  assert.match(watchWords(now).second.text, /Storm Rider: moderate, with gusts up to 62 km\/h\. It is not an official warning\./);
+});
 
 test("the steps come from this person's list: what other things lean on first, three at most, each with its reason", () => {
   const s = nextSteps(stall);

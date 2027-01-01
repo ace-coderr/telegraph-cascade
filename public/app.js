@@ -2048,7 +2048,7 @@ function aboutForm() {
       el("p", "muted", `Two miners from different builders are asked the same question${viaTelegraph() ? " through Telegraph" : ""}. Their answers come from general knowledge, with no source.`),
       el("p", "muted", "If you add a website, public DNS and web services are also checked (#6763, #6769). The website is not sent to those two miners."),
       el("p", "muted", "If you name a carrier, host or supplier that is not in Cascade's saved maps, recent outage and cyber incident news is checked (#6762)."),
-      el("p", "muted", `Each run may cost this site up to 0.08 in test money, not real money (0.10 with a website). Answering a follow-up question does not use up one of your ${VISITOR_SITUATIONS}. The same question asked again within 3 hours gets the saved answer, and an example keeps its answer for a day, with the last one shown for up to a week when a new run is not possible.`),
+      el("p", "muted", `Each run may cost this site up to 0.09 in test money, not real money (0.11 with a website). Answering a follow-up question does not use up one of your ${VISITOR_SITUATIONS}. The same question asked again within 3 hours gets the saved answer, and an example keeps its answer for a day, with the last one shown for up to a week when a new run is not possible.`),
     ),
   ];
 }
@@ -2358,6 +2358,7 @@ function watchCard(r) {
     const w = watchWords(now, ownWords(r));
     body.replaceChildren(...[
       w.storm ? el("p", w.storm.act ? "notice" : "", w.storm.text, w.storm.act ? " Check the Bureau's warnings before you travel or open." : null) : null,
+      w.second ? el("p", "", w.second.text, el("small", "muted", ` ${w.second.read}`)) : null,
       w.price ? el("p", "", w.price.text, el("small", "muted", ` ${w.price.read}`)) : null,
       w.note ? el("p", "muted", w.note) : null,
       now?.calls?.length ? details(`Calls · ${now.calls.length}`, ...now.calls.map(callCard)) : null,

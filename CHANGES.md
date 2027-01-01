@@ -6,6 +6,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 
 | File | What changed |
 |---|---|
+| `api/_lib/capabilities.js`, `api/_lib/conditions.js`, `api/_lib/budget.js`, `api/situation.js`, `public/next.js`, `public/app.js` | A second storm forecast in "What to watch": Storm Rider (#7692, NOAA GFS), beside #7066 and labelled as not an official warning. It adds up to 0.01 to a run |
 | `public/app.js`, `public/shell.css`, `public/examples.js` | "See what you can do" on the main screen: examples under the text box, built from the live incident list, each run with one press. The examples on My situation and Simulate run on press too. No example carries a website or earlier answers. On a phone the main screen opens higher and the box is shorter |
 | `api/_lib/saved-answers.js`, `api/situation.js`, `api/_lib/conditions.js`, `api/detonate.js` | An answer to an example sentence is kept for 24 hours, full or partial, and says when it was made; showing it pays nothing. At the daily limit an example with no saved answer says so once and offers what needs no run |
 | `public/app.js`, `public/shell.css` | Two fixes from Chrysolite494: the "What fails" choices are no longer cut off, and the daily limit message on "Investigate now" shows once |

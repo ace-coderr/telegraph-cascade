@@ -281,6 +281,20 @@ export const MINERS = {
     role: "Storm risk forecast for a place over the hours ahead",
     ttl: 1800,
   },
+  // A second, independent forecast shown beside the first in What to watch. Not an official warning.
+  stormSecond: {
+    id: "7692",
+    slug: "storm-rider",
+    name: "Storm Rider",
+    builder: "Namite Studios (jadonamite)",
+    docs: "https://github.com/jadonamite/storm-rider",
+    intent: "STORM_ALERT_GENERAL",
+    endpoint: "/v1/storm/alert",
+    method: "GET",
+    direct: "https://stormrider.namite.xyz/v1/storm/alert",
+    role: "Second storm risk forecast, read from NOAA GFS",
+    ttl: 1800,
+  },
 };
 
 // Capabilities we need and could not find on the network yet. Shown in the product and in the builder request.
@@ -648,6 +662,9 @@ export function readStorm(data) {
   if (!level || !Number.isFinite(data.peak_gust_kmh) || !data.window) return null;
   return { place: norm(data.location), level, gustKmh: Math.round(data.peak_gust_kmh), estimated: /\(estimated\)/.test(data.answer || ""), window: norm(data.window), url: /^https:\/\//.test(data.full_answer || "") ? data.full_answer : null };
 }
+
+// Storm Rider writes its grades in lower case and sends the same other fields.
+export const readSecondStorm = (data) => readStorm(data && { ...data, risk_level: String(data.risk_level || "").toUpperCase() });
 
 export function readPrice(data) {
   if (!data || !Number.isFinite(data.price_aud)) return null;

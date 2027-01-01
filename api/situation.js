@@ -23,7 +23,7 @@ async function planFor(req, asked) {
   const { text, answers, domain } = asked;
   const said = [text, ...answers.map((a) => a.a)];
   const states = statesIn(said.join(". "));
-  const cost = (domain ? COST.situationDns : COST.situation) + (states.length ? COST.conditions : 0);
+  const cost = (domain ? COST.situationDns : COST.situation) + (states.length ? COST.nearby : 0);
   const visitor = visitorOf(req, new Date().toISOString().slice(0, 10), process.env);
   // Answers to the follow-ups on words already answered do not use one of the visitor's runs. The money still counts.
   const first = { text, answers: [], domain };
