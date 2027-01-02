@@ -156,9 +156,6 @@
   font-size: 14px;
   font-weight: 540;
   white-space: nowrap;
-  transition:
-    color var(--t-med),
-    background var(--t-fast);
 }
 a.rail-item:hover,
 button.rail-item:hover {

@@ -1431,6 +1431,8 @@ try {
         assert.equal(await status.getByRole("button", { name: "Try again" }).count(), 0);
         await once();
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        // Contrast is judged on the settled page, not mid-transition on route switch (same bounded wait as above).
+        await page.evaluate(() => Promise.race([new Promise((r) => setTimeout(r, 2000)), Promise.all(document.getAnimations({ subtree: true }).filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})))]));
         await page.evaluate(axe);
         assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations.map((v) => v.id)), [], `${where}: the limit message`);
         if (process.env.CASCADE_SHOTS && words.startsWith("I")) await page.screenshot({ path: `${process.env.CASCADE_SHOTS}/limit-${mobile ? "phone" : "computer"}-${theme}.png` });
