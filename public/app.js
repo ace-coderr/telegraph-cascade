@@ -14,6 +14,7 @@ import { whatNext, providerComparison } from "./insight.js";
 import { find, examples } from "./find.js";
 import { inShort, nearShort, nextSteps, tell, follow, watchWords, capitalNote } from "./next.js";
 import { setTransport, service, aService, viaTelegraph, plainNote } from "./words.js";
+import { watchButton, watchItem } from "./watch.js";
 import { ripplePanel, newRipple } from "./ripple-panel.js";
 import { rippleMap, aiName, traceLinks } from "./ripples.js";
 import { situationGraph, waitingGraph, typedGraph, orgId, notRunMap } from "./situation-map.js";
@@ -92,6 +93,8 @@ const stage = createStage($("#stage-host"), {
   insets,
 });
 const sheet = createSheet($("#sheet"), $("#sheet-head"), { onSnap: () => stage.fit(null, { ms: 400 }) });
+// The skip link leads into the panel, which may be all the way down.
+$(".skip").addEventListener("click", () => sheet.raise());
 const tide = createTide($("#tide"));
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -113,6 +116,9 @@ function routeLink(route, ...kids) {
 function go(route, { id = state.incidentId, replace = false } = {}) {
   const url = href(route, id);
   history[replace ? "replaceState" : "pushState"](null, "", url);
+  // Another page was chosen with the panel all the way down: it comes back up to show it. Raised here and not when
+  // the page has loaded, so that a panel pulled down during the load stays down.
+  sheet.raise("peek");
   return boot({ keepCascade: id === state.incidentId });
 }
 document.addEventListener("click", (e) => {
@@ -123,6 +129,7 @@ document.addEventListener("click", (e) => {
 });
 let lastExample = null;
 addEventListener("popstate", async () => {
+  sheet.raise("peek");
   await boot({ keepCascade: true });
   // Back on the main screen, the keyboard is where it was.
   if (state.route === "live" && lastExample) [...left.querySelectorAll("[data-example]")].find((b) => b.dataset.example === lastExample)?.focus({ preventScroll: true });
@@ -175,7 +182,9 @@ function buildRail() {
   const mineItem = item("footprint");
   mineItem.classList.add("rail-mine");
   const steps = div("rail-steps", span("rail-mark"), ...STEPS.map((s) => item(s.route)), mineItem);
-  const tools = div("rail-tools", search, ...TOOLS.map(item), div("rail-gap"), theme, net);
+  // From the menu the keyboard goes back to "More", since the menu closes.
+  const video = watchItem(() => (setMenu(false), menu));
+  const tools = div("rail-tools", search, ...TOOLS.map(item), video, div("rail-gap"), theme, net);
   const tip = span("rail-tip");
   tip.setAttribute("aria-hidden", "true");
   $("#rail").replaceChildren(pin, home, steps, tools, menu, tip);
@@ -692,7 +701,7 @@ const clock = (at) => new Date(at).toLocaleTimeString("en-AU", { hour: "2-digit"
 const updated = (at) => `Map updated ${date(at)}, ${clock(at)}`;
 const FIRST_HACKS = 3;
 function hacksHead(down) {
-  const h = head("Which hack do you want to follow?", "Cascade shows who else gets hurt when one Australian company is hacked or knocked offline. Pick one to start.", down);
+  const h = head("Which hack do you want to follow?", "Cascade shows who else gets hurt when one Australian company is hacked or knocked offline. Pick one to start.", div("hacks-start", watchButton(), down));
   h.classList.add("hacks-lead");
   return h;
 }
@@ -1290,6 +1299,7 @@ function runLive() {
       renderRight();
       const added = change?.addedNodes?.length || 0;
       keepFound(id, result.found);
+      sheet.raise();
       if (!limited) toast(result.found ? "This run was not saved. What it found is at the top of the panel." : kept ? state.live.notice : change?.first ? `Investigation complete: ${graph.stats.nodes} nodes` : `Investigation complete. ${added} new, ${change?.statusChanges?.length || 0} changed, ${change?.newFindings?.length || 0} new findings.`);
     }
   });
@@ -2096,7 +2106,10 @@ async function runAbout() {
   paint();
   renderRight();
   if (a.error) sheet.open(phone.matches && a.spent ? "full" : "half");
-  else right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+  else {
+    sheet.raise();
+    right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+  }
 }
 const listOf = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 // On a result, the two that answered are the first and second AI service. Their names and numbers are under
@@ -2608,6 +2621,7 @@ async function runFootprint() {
     paint();
     renderRight();
     if (state.footprint.route) stage.select("you");
+    sheet.raise();
     right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
   } catch (e) {
     Object.assign(state.footprint, { checking: false, checkError: { why: whyFailed(e, "The exposure check could not be run."), final: !!(e.limited || e.final) } });

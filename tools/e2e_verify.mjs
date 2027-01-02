@@ -1584,6 +1584,150 @@ try {
   }
   console.log("Foot button journeys passed: four phone sizes, every page, opening and after a refusal");
 
+  // On a phone the panel pulls all the way down to its handle, so the whole map can be used (asked for by quincybob).
+  for (const [w, h, theme] of [[320, 568, "light"], [375, 812, "dark"], [412, 915, "light"]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+    await ctx.addInitScript((t) => localStorage.setItem("cascade-theme", t), theme);
+    const page = await ctx.newPage();
+    await page.route("https://**/*", (r) => r.abort());
+    const cdp = await ctx.newCDPSession(page);
+    const touch = async (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const snapped = (name) => page.waitForFunction((n) => document.querySelector("#sheet").dataset.snap === n && !document.querySelector("#sheet").classList.contains("dragging"), name);
+    const still = () => page.waitForFunction(() => {
+      const top = document.querySelector("#sheet").getBoundingClientRect().top;
+      const was = window.__top;
+      window.__top = top;
+      return was === top;
+    }, null, { polling: 150 });
+    const grip = page.locator(".sheet-grip");
+    const drag = async (by) => {
+      // The panel may still be opening, and the finger must land on the handle.
+      await still();
+      const g = await grip.boundingBox();
+      const [x, y] = [g.x + g.width / 2, g.y + g.height / 2];
+      await touch("touchStart", [[x, y]]);
+      for (let i = 1; i <= 8; i++) await touch("touchMove", [[x, y + (by * i) / 8]]);
+      await page.waitForTimeout(150);
+      await touch("touchMove", [[x, y + by]]);
+      await touch("touchEnd", []);
+      await still();
+    };
+    const state = () => page.evaluate(() => {
+      const sheet = document.querySelector("#sheet").getBoundingClientRect();
+      const rail = document.querySelector("#rail").getBoundingClientRect();
+      const inside = [...document.querySelectorAll(".sheet-body > :not(.sheet-head)")];
+      return {
+        above: Math.round(rail.top - sheet.top),
+        hidden: inside.every((e) => getComputedStyle(e).visibility === "hidden"),
+        expanded: document.querySelector(".sheet-grip").getAttribute("aria-expanded"),
+        label: document.querySelector(".sheet-grip").getAttribute("aria-label"),
+        map: !!document.elementFromPoint(innerWidth / 2, sheet.top - 70)?.closest("#stage-host"),
+      };
+    });
+    const lower = async () => {
+      await grip.focus();
+      for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+      await snapped("low");
+      await still();
+      await page.waitForTimeout(350);
+    };
+    const where = `${w}x${h} ${theme}`;
+    for (const route of routes) {
+      // Wait for the data, so that its arrival does not move the handle from under the finger.
+      await page.goto(`${base}${route}`, { waitUntil: "networkidle" });
+      await page.waitForSelector("#rail a[data-route=live]", { state: "attached" });
+      // These two open higher once they have loaded.
+      if (["/live", "/footprint"].includes(route)) await snapped("half");
+      await page.waitForTimeout(600);
+      await drag(h);
+      await snapped("low");
+      await still();
+      await page.waitForTimeout(350);
+      const low = await state();
+      assert.ok(low.above >= 44 && low.above <= 56, `${where} ${route}: only the handle is above the menu (${low.above}px)`);
+      assert.deepEqual([low.hidden, low.expanded, low.label, low.map], [true, "false", "Show panel", true], `${where} ${route}: all the way down`);
+      // Nothing behind the handle takes the keyboard.
+      await grip.focus();
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press("Tab");
+        assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".sheet-body > :not(.sheet-head)")), false, `${where} ${route}: Tab stays out of the hidden panel`);
+      }
+      if (process.env.CASCADE_SHOTS && ["/affected", "/footprint"].includes(route)) await page.screenshot({ path: `${process.env.CASCADE_SHOTS}/drawer-low-${w}x${h}${route.replace("/", "-")}.png` });
+      // Back up: a tap, Enter, the up arrow and a drag each do it.
+      await grip.tap();
+      await snapped("peek");
+      assert.equal(await grip.getAttribute("aria-expanded"), "true");
+      await lower();
+      await page.keyboard.press("Enter");
+      await snapped("peek");
+      await lower();
+      await page.keyboard.press("ArrowUp");
+      await snapped("peek");
+      await lower();
+      await drag(-h * 0.3);
+      assert.notEqual(await page.locator("#sheet").getAttribute("data-snap"), "low", `${where} ${route}: a drag brings it back`);
+    }
+    // What had the keyboard when the panel went down hands it to the handle.
+    await page.goto(`${base}/affected?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".node[data-id]");
+    await page.waitForTimeout(800);
+    await page.evaluate(() => {
+      const b = document.querySelector("#scroll");
+      b.focus();
+      // the keys go to the handle, as a screen reader's would, while the focus is still inside the panel
+      for (let i = 0; i < 3; i++) document.querySelector("#sheet-head").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    });
+    await snapped("low");
+    assert.equal(await page.evaluate(() => document.activeElement?.className), "sheet-grip", `${where}: focus moved to the handle`);
+    await still();
+    await page.waitForTimeout(900);
+    if (process.env.CASCADE_SHOTS) await page.screenshot({ path: `${process.env.CASCADE_SHOTS}/drawer-low-${w}x${h}-map.png` });
+    // A finger on a company in the space that opened up brings the panel back with what is known about it.
+    const dot = await page.evaluate(() => {
+      const m = document.querySelector(".node.origin").getScreenCTM();
+      return { x: m.e, y: m.f };
+    });
+    await page.touchscreen.tap(dot.x, dot.y);
+    await snapped("half");
+    await lower();
+    await page.waitForTimeout(900);
+    // That space is the map's: it pans and pinches.
+    const view = () => page.evaluate(() => {
+      const m = document.querySelector(".node.origin").getScreenCTM();
+      return { x: m.e, y: m.f, k: m.a };
+    });
+    const [cx, cy] = [w / 2, h * 0.6];
+    const before = await view();
+    await touch("touchStart", [[cx, cy]]);
+    for (let i = 1; i <= 6; i++) await touch("touchMove", [[cx + i * 10, cy]]);
+    await touch("touchEnd", []);
+    await page.waitForTimeout(500);
+    const panned = await view();
+    assert.ok(panned.x - before.x > 20, `${where}: the map pans (${Math.round(panned.x - before.x)}px)`);
+    await touch("touchStart", [[cx - 30, cy], [cx + 30, cy]]);
+    for (let i = 1; i <= 6; i++) await touch("touchMove", [[cx - 30 - i * 10, cy], [cx + 30 + i * 10, cy]]);
+    await touch("touchEnd", []);
+    await page.waitForTimeout(500);
+    assert.ok((await view()).k > panned.k * 1.2, `${where}: the map pinches to zoom`);
+    await page.getByRole("button", { name: "Show panel" }).waitFor();
+    // So do a press on the menu and the skip link.
+    await lower();
+    await page.locator('#rail a[data-route="money"]').tap();
+    await page.waitForFunction(() => document.querySelector("#sheet").dataset.snap !== "low");
+    await lower();
+    await page.locator(".skip").evaluate((a) => a.click());
+    await snapped("half");
+    // A question that is answered after the panel was put away brings it back up.
+    await page.route("**/api/situation", async (r) => (await new Promise((d) => setTimeout(d, 2500)), r.fulfill({ status: 503, json: { ok: false, error: "no answer" } })));
+    await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /I run a small cafe in Hobart/ }).first().tap();
+    await still();
+    await lower();
+    await page.waitForFunction(() => document.querySelector("#sheet").dataset.snap !== "low", null, { timeout: 20000 });
+    await ctx.close();
+  }
+  console.log("Pull-down panel journeys passed: three phone sizes, both themes, every page");
+
   // An example whose target is missing is not shown, and no choice in "What fails" is cut off.
   for (const [w, h] of [[360, 640], [390, 844], [1440, 900]]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: w < 900, hasTouch: w < 900 });
