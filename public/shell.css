@@ -156,7 +156,6 @@
   font-size: 14px;
   font-weight: 540;
   white-space: nowrap;
-  transition: background var(--t-fast);
 }
 a.rail-item:hover,
 button.rail-item:hover {
@@ -164,7 +163,6 @@ button.rail-item:hover {
 }
 .rail-item[aria-current] {
   color: var(--pick-ink);
-  transition: none;
 }
 .rail-steps .rail-item[aria-current]:hover {
   background: none;
